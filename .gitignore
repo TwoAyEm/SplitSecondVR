@@ -1,0 +1,25 @@
+# runtime output and test captures
+*.bmp
+*.log
+runs/
+splitsecondvr_capture_*.txt
+splitsecondvr_shaders.txt
+SplitSecondVR_shader_*.bin
+# build output (source\build.bat makes them again; older copies are in previous_build)
+previous_build/
+source/d3d9.dll
+*.obj
+*.lib
+/d3d9.dll
+
+# the local working ini (the shipped one is source/release/SplitSecondVR.ini)
+/SplitSecondVR.ini
+# release zips
+dist/
+
+# python caches
+__pycache__/
+*.pyc
+
+# BlurVR reference code (kept locally, not part of this repository)
+/source/blur_reference/

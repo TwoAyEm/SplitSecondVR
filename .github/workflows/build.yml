@@ -1,0 +1,55 @@
+name: build
+
+# Builds d3d9.dll with Zig (the same way as source\build.bat does on a PC), makes the release zip and checks it.
+# A pushed tag v<version> (the version in source/src/core.h, SSVR_VERSION) also publishes the zip as a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the Zig compiler
+        run: python -m pip install ziglang==0.16.0
+
+      - name: Build d3d9.dll
+        shell: cmd
+        run: source\build.bat nodeploy
+
+      - name: Release zip
+        run: python source/tools/make_release.py
+
+      - name: Check the zip
+        shell: bash
+        run: |
+          zip=$(ls dist/SplitSecondVR-*.zip)
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            python source/tools/check_release_zip.py "$zip" "${GITHUB_REF_NAME}"
+          else
+            python source/tools/check_release_zip.py "$zip"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SplitSecondVR-zip
+          path: dist/SplitSecondVR-*.zip
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/SplitSecondVR-*.zip --title "SplitSecondVR ${GITHUB_REF_NAME}" --generate-notes
