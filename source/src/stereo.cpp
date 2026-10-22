@@ -140,6 +140,7 @@ static unsigned g_kindStreak = 0;
 // The game's cinematic bars and fades are Scaleform quads of its 2D layer (vertex shader caf48d57, pixel shader ecc66c37, no texture): two black bars sliding in and out
 // (vertex colour black, colour multiplier white; each is 0.2549 of NDC high, at rest the top one hangs from the top edge and the bottom one stands on the bottom edge, 12.75 %
 // of the height each) and full-screen black quads with an alpha colour multiplier (fades).  They are taken out of the HUD texture and drawn into both eyes at Present instead.
+static const DWORD kBarVsCode = 0xfd7ab434, kBarPsCode = 0xa015a399; // instruction hashes (ShaderInfo::codeHash) of the bars' vertex shader (full hash caf48d57 in the Steam build, 3aaae556 in the retail release) and pixel shader (ecc66c37)
 static const double kBarRest = 0.1275, kBarNdc = 0.2549, kBarCinemaAspect = (16.0 / 9.0) / (1.0 - 2.0 * 0.1275);
 static double g_lbTop = 0, g_lbBottom = 0; // this frame: the game's bars as fractions of the picture height (0 = none)
 static double g_fadeKeep = 1.0;            // this frame: what of the scene a fade leaves (1 = nothing dimmed)
@@ -313,7 +314,9 @@ static bool UiLetterboxDraw(IDirect3DDevice9* device)
     if (!g_cfg.letterbox && !g_cfg.fades)
         return false;
     const ShaderInfo *vs = ProbeCurrentVs(), *ps = ProbeCurrentPs();
-    if (!vs || !ps || vs->hash != 0xcaf48d57 || ps->hash != 0xecc66c37 || ProbeGameRenderState(D3DRS_ALPHABLENDENABLE) != 1)
+    if (!vs || !ps || ProbeGameRenderState(D3DRS_ALPHABLENDENABLE) != 1)
+        return false;
+    if (vs->codeHash != kBarVsCode || ps->codeHash != kBarPsCode) // (the instructions, not the whole shader: the retail release's copy of the vertex shader differs in its comment bytes only)
         return false;
     IDirect3DBaseTexture9* tex = NULL;
     bool textured = SUCCEEDED(device->GetTexture(0, &tex)) && tex;
@@ -399,16 +402,16 @@ static bool UiNoteDraw(IDirect3DDevice9* device)
     const ShaderInfo* vs = ProbeCurrentVs();
     key = key * 1000003ull + (vs ? vs->hash : 0);
     if (seen.size() < 60 && seen.insert(key).second)
-        Log("stereo: UI draw blend: enable %lu src %lu dst %lu op %lu colorwrite %lu stencil %lu alphatest %lu (vertex shader %08lx)", (unsigned long)ProbeGameRenderState(D3DRS_ALPHABLENDENABLE),
+        Log("stereo: UI draw blend: enable %lu src %lu dst %lu op %lu colorwrite %lu stencil %lu alphatest %lu (vertex shader %08lx / code %08lx, pixel shader %08lx / code %08lx; constants vs [%s] ps [%s])", (unsigned long)ProbeGameRenderState(D3DRS_ALPHABLENDENABLE),
             (unsigned long)ProbeGameRenderState(D3DRS_SRCBLEND), (unsigned long)ProbeGameRenderState(D3DRS_DESTBLEND), (unsigned long)ProbeGameRenderState(D3DRS_BLENDOP),
             (unsigned long)ProbeGameRenderState(D3DRS_COLORWRITEENABLE), (unsigned long)ProbeGameRenderState(D3DRS_STENCILENABLE), (unsigned long)ProbeGameRenderState(D3DRS_ALPHATESTENABLE),
-            (unsigned long)(vs ? vs->hash : 0));
-    DWORD hash = vs ? vs->hash : 0;
-    if (hash == 0x71a1d24b)
+            (unsigned long)(vs ? vs->hash : 0), (unsigned long)(vs ? vs->codeHash : 0), (unsigned long)(ProbeCurrentPs() ? ProbeCurrentPs()->hash : 0), (unsigned long)(ProbeCurrentPs() ? ProbeCurrentPs()->codeHash : 0), vs ? vs->signature.c_str() : "", ProbeCurrentPs() ? ProbeCurrentPs()->signature.c_str() : "");
+    DWORD hash = vs ? vs->codeHash : 0; // (instruction hashes of vertex shaders 71a1d24b / 8cb69e07 / caf48d57 of the Steam build)
+    if (hash == 0xbd90da3c)
         return g_uiSkipGroup[mode ? 1 : 0];
-    if (hash == 0x8cb69e07)
+    if (hash == 0xe7aef728)
         return g_uiSkipGroup[2];
-    if (hash == 0xcaf48d57)
+    if (hash == 0xfd7ab434)
         return g_uiSkipGroup[3];
     return false;
 }

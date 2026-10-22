@@ -15,6 +15,7 @@ struct ShaderInfo {
     int id = 0;
     bool pixel = false;
     DWORD hash = 0;        // FNV-1a of the bytecode: the same shader has the same hash in every run
+    DWORD codeHash = 0;    // the same over the instructions only (no comment blocks: constant table, compiler name): the same shader compiled by another build of the game's tools keeps it
     DWORD tokenCount = 0;  // length of the bytecode in DWORDs (version token to end token)
     WORD version = 0;      // 0x0300 = 3.0
     std::string target;    // "vs_3_0" ...

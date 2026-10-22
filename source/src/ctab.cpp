@@ -63,12 +63,15 @@ bool ParseShader(const DWORD* fn, bool pixel, ShaderInfo* out)
         return false; // not a pixel/vertex shader version token
     out->pixel = pixel;
     out->version = (WORD)(version & 0xFFFF);
-    DWORD hash = 2166136261u;
+    DWORD hash = 2166136261u, codeHash = 2166136261u;
     const DWORD* token = fn;
     DWORD count = 0;
     for (; count < 40000; count++) {
         DWORD word = *token;
         hash = (hash ^ word) * 16777619u;
+        bool comment = count > 0 && (word & 0xFFFF) == 0xFFFE;
+        if (!comment)
+            codeHash = (codeHash ^ word) * 16777619u;
         if (count > 0 && word == 0x0000FFFF) { // END token
             count++;
             break;
@@ -89,6 +92,7 @@ bool ParseShader(const DWORD* fn, bool pixel, ShaderInfo* out)
             token += 1 + ((word >> 24) & 0xF);
     }
     out->hash = hash;
+    out->codeHash = codeHash;
     out->tokenCount = count;
     std::vector<std::string> names;
     for (const ShaderConstant& c : out->constants)

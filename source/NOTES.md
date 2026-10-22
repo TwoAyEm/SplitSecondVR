@@ -506,6 +506,13 @@ game's idle gap (7t), not GPU work**; it shows up in `reduced` at Very High (its
 * Menus at either setting hold 60 fps.  A once-only 9 ms spike in the mod's Present work (the copy for SteamVR) was seen.
 Settings chosen for the 1.0 README: High at 3840x2160 (or the 2880x1620 extra mode on weaker cards); faster GPUs can afford Very High.
 
+## 7x. The retail release (D:\Games\Split Second): shader hashes (2026-10-22, version 1.1)
+The same build 385319 code (every hook site and the 60 fps constants check out) but its shaders are not byte-identical to the Steam copy's: the bars' vertex shader hashes 3aaae556 there, caf48d57 on Steam, while
+the instructions are the same.  The cinematic bars and fades were recognised by that whole-shader hash, so on the retail release the bars at the race start were missing (drawn into the HUD texture instead).
+`ShaderInfo::codeHash` is the same FNV over the instruction tokens only (comment blocks - the constant table and the compiler's text - left out); the bars (vertex shader code hash fd7ab434, pixel
+shader a015a399) and the research UI skip groups use it now.  Everything else is matched by constant names or addresses.  Headless check on the retail install: "the game's cinematic bars are drawn as
+head-locked bars" at the race start; the camera turn / culling hooks run as on Steam (user: culling fine).
+
 ## 8. What is left
 * **Phase 2 leftovers**: light shafts (shaders exist, never seen in a capture) are not handled; the cascaded shadow maps and the 512x512 reflection pass of races are not per eye.
   Done: bloom (local blurs + shared exposure: fine as it is), vignette and lens flare (7k).
