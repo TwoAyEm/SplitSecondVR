@@ -1,9 +1,10 @@
-// OpenVR / SteamVR session.  See vr_runtime.h.
+// OpenVR / SteamVR session ([VR] Api=openvr), or the OpenXR one ([VR] Api=openxr, the session itself is in openxr_runtime.cpp).  See vr_runtime.h.
 #include "vr_runtime.h"
 #include "config.h"
 #include "core.h"
 #include "cull_hook.h"
 #include "d3d_hooks.h"
+#include "openxr_runtime.h"
 #include "probe.h"
 #include "stereo.h"
 #include <stdint.h>
@@ -62,7 +63,54 @@ static struct VrGlobals {
     ID3D11Texture2D* ovScreen = NULL; // AddRef'd: the flat picture for the virtual screen
     bool wantHud = false, wantScreen = false, hudNew = false, screenNew = false, hudWidthDirty = false;
     bool wantHudLock = false, hudLocked = false; // the HUD panel follows the head (wish from the game thread / what the compositor thread did)
+    volatile LONG hudSeq = 0;                    // counts the HUD textures handed over (OpenXR copies the HUD into its swapchain when this changes)
+
+    // OpenXR only (compositor thread): the runtime cannot recentre for us, so the seated zero pose is kept here: tracking space = ref * (the space the game sees)
+    float ref[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    float screenPose[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, -3}}; // the virtual screen in the game's space (PlaceScreen)
 } g;
+
+// 3x4 [R | t] helpers for the OpenXR recentre reference (rotation about the vertical axis only, so the inverse is the transpose)
+static void ComposeMatrix(const float a[3][4], const float b[3][4], float out[3][4])
+{
+    float r[3][4];
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++)
+            r[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+        r[i][3] = a[i][0] * b[0][3] + a[i][1] * b[1][3] + a[i][2] * b[2][3] + a[i][3];
+    }
+    memcpy(out, r, sizeof(r));
+}
+static void InvertMatrix(const float a[3][4], float out[3][4])
+{
+    float r[3][4];
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++)
+            r[i][j] = a[j][i];
+        r[i][3] = -(r[i][0] * a[0][3] + r[i][1] * a[1][3] + r[i][2] * a[2][3]);
+    }
+    memcpy(out, r, sizeof(r));
+}
+// The reference for "straight ahead, here": the head's position and its heading (yaw only, like SteamVR's seated zero pose).
+static void SetReferenceFromHead(const float head[3][4])
+{
+    double fx = -head[0][2], fz = -head[2][2], n = sqrt(fx * fx + fz * fz);
+    if (n < 0.2) {
+        fx = 0;
+        fz = -1;
+        n = 1;
+    }
+    fx /= n;
+    fz /= n;
+    const float s = (float)-fx, c = (float)-fz; // rotation about +Y that turns -Z onto the heading
+    const float r[3][4] = {{c, 0, s, head[0][3]}, {0, 1, 0, head[1][3]}, {-s, 0, c, head[2][3]}};
+    memcpy(g.ref, r, sizeof(r));
+}
+static void ResetReference()
+{
+    static const float identity[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    memcpy(g.ref, identity, sizeof(identity));
+}
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // the compositor thread
@@ -218,10 +266,9 @@ static bool PrepareSession()
     return true;
 }
 
-static void PlaceOverlay(VROverlayHandle_t handle, const HmdMatrix34_t& head, double distance, double height)
+// The pose of a flat panel in front of the head: yaw-only facing of the viewer, `distance` metres ahead and `height` above the head.
+static void FacingPanelPose(const HmdMatrix34_t& head, double distance, double height, HmdMatrix34_t& t)
 {
-    if (!g.overlay || !handle)
-        return;
     // yaw-only forward direction of the head in the tracking space (right-handed, -Z is forward at yaw 0)
     double fx = -head.m[0][2], fz = -head.m[2][2], n = sqrt(fx * fx + fz * fz);
     if (n < 0.2) {
@@ -233,7 +280,6 @@ static void PlaceOverlay(VROverlayHandle_t handle, const HmdMatrix34_t& head, do
     fz /= n;
     double zx = -fx, zz = -fz; // overlay +Z faces the viewer
     double xx = zz, xz = -zx;  // up x z
-    HmdMatrix34_t t;
     t.m[0][0] = (float)xx;
     t.m[0][1] = 0;
     t.m[0][2] = (float)zx;
@@ -246,6 +292,13 @@ static void PlaceOverlay(VROverlayHandle_t handle, const HmdMatrix34_t& head, do
     t.m[2][1] = 0;
     t.m[2][2] = (float)zz;
     t.m[2][3] = (float)(head.m[2][3] + fz * distance);
+}
+static void PlaceOverlay(VROverlayHandle_t handle, const HmdMatrix34_t& head, double distance, double height)
+{
+    if (!g.overlay || !handle)
+        return;
+    HmdMatrix34_t t;
+    FacingPanelPose(head, distance, height, t);
     g.overlay->SetOverlayTransformAbsolute(handle, ETrackingUniverseOrigin_TrackingUniverseSeated, &t);
 }
 // The HUD panel of a stereo scene sits on the scene's own forward axis: the stereo picture is rendered with the head pose relative to the seated zero pose, so the
@@ -268,6 +321,12 @@ static void PlaceHud()
 // the screen for flat pictures (intro, loading) faces the viewer straight ahead (yaw only); the HUD panel is fixed to the scene's axis
 static void PlaceScreen(const HmdMatrix34_t& head)
 {
+    if (g_cfg.vrApi == kVrApiOpenXr) { // (the quad layers are placed when the frame is made: the screen is remembered here, the HUD panel is fixed)
+        HmdMatrix34_t t;
+        FacingPanelPose(head, g_cfg.screenDistance, g_cfg.screenHeight, t);
+        memcpy(g.screenPose, t.m, sizeof(g.screenPose));
+        return;
+    }
     PlaceOverlay(g.screen, head, g_cfg.screenDistance, g_cfg.screenHeight);
     PlaceHud();
 }
@@ -390,8 +449,164 @@ static void ApplyOverlays()
         screenTex->Release();
 }
 
+// The OpenXR flavour of VrThread: the same jobs (start the session, publish the head pose, show the latest picture at the headset's rate), done with
+// frames: wait for the runtime's next frame, locate the head, and end the frame with the layers - the stereo scene as a projection layer, the virtual screen
+// and the HUD panel as quads.
+static DWORD OpenXrLoop()
+{
+    int opened = 0;
+    float tangents[2][4], eyeToHead[2][3][4];
+    ID3D11Device* device = NULL;
+    ID3D11DeviceContext* context = NULL;
+    for (int attempt = 0; attempt < 120 && !g.stop; attempt++) { // 10 minutes of trying: the runtime may be starting, the headset switching on
+        opened = XrRuntimeInit(attempt, tangents, eyeToHead, &device, &context);
+        if (opened != 0)
+            break;
+        Sleep(5000);
+    }
+    if (opened != 1) {
+        if (opened == 0)
+            Log("VR: gave up waiting for the OpenXR runtime / the headset");
+        InterlockedExchange(&g.failed, 1);
+        return 0;
+    }
+    g.d3d11 = device; // (the game thread opens its shared textures on it once the session is marked active)
+    g.d3d11Context = context;
+    for (int eye = 0; eye < 2; eye++) {
+        VrEyeInfo& e = g.eyes[eye];
+        e.left = tangents[eye][0];
+        e.right = tangents[eye][1];
+        e.up = tangents[eye][2];
+        e.down = -tangents[eye][3]; // (OpenXR's down angle is negative)
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 4; j++)
+                e.eyeToHead[i][j] = eyeToHead[eye][i][j];
+        e.valid = true;
+        Log("VR: eye %d tangents left %.3f right %.3f up %.3f down %.3f", eye, e.left, e.right, e.up, e.down);
+    }
+    ResetReference();
+    Log("VR: session up (OpenXR)");
+    InterlockedExchange(&g.active, 1);
+    unsigned long long frame = 0, pictureSeq = ~0ull, hudSeq = ~0ull;
+    while (!g.stop) {
+        XrPoseResult pr;
+        bool have = XrRuntimeNextPose(&pr);
+        if (pr.recenter) { // the runtime moved its local space (a recentre in SteamVR / the runtime itself): that is the seated zero pose again
+            ResetReference();
+            InterlockedExchange(&g.placeRequest, 1);
+            InterlockedExchange(&g.placeUntil, 45);
+        } else if (pr.coverChanged) {
+            InterlockedExchange(&g.placeRequest, 1);
+            InterlockedExchange(&g.placeUntil, 45);
+        }
+        if (have) {
+            if (InterlockedExchange(&g.recenterRequest, 0)) { // F9: here and facing this way is the new seated zero pose
+                SetReferenceFromHead(pr.head);
+                Log("VR: recentred (OpenXR: the mod's own reference pose)");
+                InterlockedExchange(&g.placeRequest, 1);
+                InterlockedExchange(&g.placeUntil, 45);
+            }
+            float inverse[3][4], relative[3][4];
+            InvertMatrix(g.ref, inverse);
+            ComposeMatrix(inverse, pr.head, relative);
+            HmdMatrix34_t headPose;
+            memcpy(headPose.m, relative, sizeof(headPose.m));
+            EnterCriticalSection(&g.poseLock);
+            g.pose.valid = true;
+            g.pose.head = headPose;
+            g.pose.frame = frame;
+            LeaveCriticalSection(&g.poseLock);
+            LONG until = g.placeUntil;
+            if (until > 0)
+                InterlockedDecrement(&g.placeUntil);
+            if (InterlockedExchange(&g.placeRequest, until > 0 ? 1 : 0))
+                PlaceScreen(headPose);
+        }
+        { // the layers (the lock is held only to pick the textures up)
+            XrLayerDesc layers[2];
+            memset(layers, 0, sizeof(layers));
+            int count = 0;
+            ID3D11Texture2D *picture = NULL, *hudTexture = NULL;
+            bool stereo = false, wantHud = false, wantLock = false;
+            HmdMatrix34_t renderPose;
+            memset(&renderPose, 0, sizeof(renderPose));
+            unsigned long long seq = 0, hudCounter = 0;
+            EnterCriticalSection(&g.texLock);
+            LONG slot = g.latestSlot;
+            stereo = g.latestStereo && slot >= 0 && g.shared11[slot] && GetTickCount() - g.latestTick < 600;
+            if (stereo) {
+                picture = g.shared11[slot];
+                renderPose = g.latestPose;
+            } else if (g.wantScreen && g.ovScreen)
+                picture = g.ovScreen;
+            if (picture)
+                picture->AddRef();
+            seq = (unsigned long long)g.latestSeq;
+            wantHud = g.wantHud && g.ovHud && stereo;
+            wantLock = g.wantHudLock;
+            if (wantHud) {
+                hudTexture = g.ovHud;
+                hudTexture->AddRef();
+            }
+            hudCounter = (unsigned long long)g.hudSeq;
+            LeaveCriticalSection(&g.texLock);
+            if (picture) {
+                D3D11_TEXTURE2D_DESC desc;
+                picture->GetDesc(&desc);
+                XrLayerDesc& layer = layers[count++];
+                layer.scene = stereo;
+                layer.channel = kXrChannelPicture;
+                layer.texture = picture;
+                layer.copy = seq != pictureSeq;
+                layer.width = desc.Width;
+                layer.height = desc.Height;
+                if (stereo) { // the head pose the picture was rendered for, in the runtime's space
+                    ComposeMatrix(g.ref, renderPose.m, layer.pose);
+                } else {
+                    layer.widthMetres = g_cfg.screenWidth;
+                    ComposeMatrix(g.ref, g.screenPose, layer.pose);
+                }
+            }
+            if (hudTexture) {
+                D3D11_TEXTURE2D_DESC desc;
+                hudTexture->GetDesc(&desc);
+                XrLayerDesc& layer = layers[count++];
+                layer.scene = false;
+                layer.channel = kXrChannelHud;
+                layer.texture = hudTexture;
+                layer.copy = hudCounter != hudSeq;
+                layer.width = desc.Width;
+                layer.height = desc.Height;
+                layer.alpha = true;
+                layer.widthMetres = g_cfg.hudWidth;
+                layer.headLocked = wantLock;
+                const float panel[3][4] = {{1, 0, 0, 0}, {0, 1, 0, (float)g_cfg.hudHeight}, {0, 0, 1, (float)-g_cfg.hudDistance}}; // (like PlaceHud: on the scene's axis)
+                if (wantLock)
+                    memcpy(layer.pose, panel, sizeof(panel));
+                else
+                    ComposeMatrix(g.ref, panel, layer.pose);
+            }
+            unsigned prepared = XrRuntimeEndFrame(layers, count); // (also ends the frame when there was no pose or nothing to show)
+            if (prepared & (1u << kXrChannelPicture))
+                pictureSeq = seq;
+            if (prepared & (1u << kXrChannelHud))
+                hudSeq = hudCounter;
+            if (picture)
+                picture->Release();
+            if (hudTexture)
+                hudTexture->Release();
+        }
+        if (!have)
+            Sleep(5);
+        frame++;
+    }
+    return 0;
+}
+
 static DWORD WINAPI VrThread(LPVOID)
 {
+    if (g_cfg.vrApi == kVrApiOpenXr)
+        return OpenXrLoop();
     int opened = 0;
     for (int attempt = 0; attempt < 120 && !g.stop; attempt++) { // 10 minutes of trying: SteamVR may be starting, the headset switching on
         opened = OpenSession(attempt);
@@ -690,7 +905,7 @@ static bool CopyToShared(IDirect3DDevice9* device, IDirect3DSurface9* source, co
 
 IDirect3DSurface9* VrHudTarget(IDirect3DDevice9* device, UINT w, UINT h)
 {
-    if (!g.active || !g_deviceIsEx || (!g.hud && !g_cfg.vrHeadless) || !g_cfg.hudOverlay || !g.d3d11 || g.hudFailed)
+    if (!g.active || !g_deviceIsEx || (!g.hud && !g_cfg.vrHeadless && g_cfg.vrApi != kVrApiOpenXr) || !g_cfg.hudOverlay || !g.d3d11 || g.hudFailed)
         return NULL;
     if (!g.hud11[g.kRing - 1] || g.hudW != w || g.hudH != h) {
         for (int i = 0; i < g.kRing; i++) { // (re)create the ring for this size
@@ -881,6 +1096,7 @@ void VrOnPresent(IDirect3DDevice9* device)
             g.ovHud = g.hud11[g.hudWriteSlot];
             g.ovHud->AddRef();
             g.hudNew = true;
+            g.hudSeq++;
             g.wantHud = true;
         } else
             g.wantHud = false;

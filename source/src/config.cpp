@@ -19,6 +19,33 @@ static int ReadIniInt(const char* section, const char* key, int defaultValue)
     GetPrivateProfileStringA(section, key, "", buf, sizeof(buf), IniFilePath().c_str());
     return buf[0] ? (int)strtol(buf, NULL, 0) : defaultValue;
 }
+// Api: openvr / openxr.  Anything else is read as the default, openvr.
+static int ReadIniApi(const char* section, const char* key, int defaultValue)
+{
+    char buf[64];
+    GetPrivateProfileStringA(section, key, "", buf, sizeof(buf), IniFilePath().c_str());
+    if (!buf[0])
+        return defaultValue;
+    return _stricmp(buf, "openxr") == 0 ? kVrApiOpenXr : kVrApiOpenVr;
+}
+// A text value (a path), without the quotes it may be written in.  buf holds the default when the key is missing.
+static void ReadIniString(const char* section, const char* key, const char* defaultValue, char* buf, DWORD size)
+{
+    char text[MAX_PATH];
+    GetPrivateProfileStringA(section, key, "", text, sizeof(text), IniFilePath().c_str());
+    if (!text[0]) {
+        strncpy(buf, defaultValue, size - 1);
+        buf[size - 1] = 0;
+        return;
+    }
+    size_t length = strlen(text);
+    if (length >= 2 && text[0] == '"' && text[length - 1] == '"') {
+        text[length - 1] = 0;
+        memmove(text, text + 1, length - 1);
+    }
+    strncpy(buf, text, size - 1);
+    buf[size - 1] = 0;
+}
 void LoadConfig()
 {
     g_cfg.enabled = ReadIniInt("General", "Enabled", 1);
@@ -27,6 +54,8 @@ void LoadConfig()
     // Stereo is the one switch for everything VR: 0 = the plain game (no SteamVR session, no shared-texture device, no wider culling); the frame rate option still works.
     g_cfg.stereo = ReadIniInt("VR", "Stereo", 1);
     const int stereo = g_cfg.stereo;
+    g_cfg.vrApi = ReadIniApi("VR", "Api", kVrApiOpenVr);
+    ReadIniString("VR", "OpenXRRuntime", "", g_cfg.openxrRuntime, sizeof(g_cfg.openxrRuntime));
     g_cfg.vrHeadless = ReadIniInt("VR", "Headless", 0);
     g_cfg.ipd = ReadIniDouble("VR", "Ipd", 0.064);
     g_cfg.fakeHeadYaw = ReadIniDouble("VR", "FakeHeadYaw", 0.0);

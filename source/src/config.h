@@ -1,6 +1,9 @@
-// SplitSecondVR.ini settings.  Every key has a default; the shipped ini only carries Enabled, Stereo, MotionBlur and Use60Fps.
+// SplitSecondVR.ini settings.  Every key has a default; the shipped ini only carries Enabled, Stereo, MotionBlur, Api and Use60Fps.
 #pragma once
 #include "common.h"
+
+// What g_cfg.vrApi is for [VR] Api=openvr / openxr
+const int kVrApiOpenVr = 0, kVrApiOpenXr = 1;
 
 struct Config {
     // The settings of the shipped ini ([General] Enabled, [VR] Stereo, [VR] MotionBlur, [Render] Use60Fps)
@@ -8,9 +11,11 @@ struct Config {
     int stereo = 1;      // the VR mod as a whole: stereo scenes, the SteamVR session, the shared-texture device and the wider culling; 0 = the plain game
     int use60Fps = 1;    // 60 fps: the game's engine keeps its original 60 simulation steps a second (see fps_mode.h); 0 = the game's own 30 fps
 
-    // Advanced settings (ini keys that are documented in README.txt but left out of the shipped ini)
+    // Advanced settings (ini keys that are documented in README.md but left out of the shipped ini)
     int log = 0;         // [General] SplitSecondVR.log
     // [VR]
+    int vrApi = kVrApiOpenVr;                        // Api: how the headset is reached: openvr (SteamVR, the default) or openxr (the system's active OpenXR runtime; vr_runtime.cpp, openxr_runtime.cpp)
+    char openxrRuntime[MAX_PATH] = "";               // OpenXRRuntime: the .json of the OpenXR runtime to use instead of the system's active one (empty = the system's); only with Api=openxr
     double ipd = 0.064;                              // eye separation (metres) when there is no headset to ask (Headless=1)
     int vrHeadless = 0;                              // test mode without a headset: shared texture and frame dump only
     double fakeHeadSweep = 0;                        // test (headless only): the fake head turns by this many degrees per second

@@ -12,7 +12,8 @@ import sys
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-EXPECTED = {'SplitSecondVR.ini', 'LICENSE_openvr.txt', 'README.txt', 'd3d9.dll', 'install.bat', 'openvr_api.dll', 'uninstall.bat'}
+EXPECTED = {'SplitSecondVR.ini', 'LICENSE.txt', 'LICENSE_openvr.txt', 'LICENSE_openxr.txt', 'README.md', 'd3d9.dll', 'install.bat', 'openvr_api.dll', 'openxr_loader.dll',
+            'uninstall.bat'}
 SOURCE_EXT = {'.cpp', '.c', '.h', '.hpp', '.py', '.def', '.md', '.patch', '.sh', '.clang-format', '.obj', '.lib', '.pdb'}
 
 
@@ -29,18 +30,19 @@ def main():
                 problems.append('not inside the SplitSecondVR folder: ' + n)
             elif len(parts) > 2 or parts[1] == 'source':
                 problems.append('unexpected file (only the top level of SplitSecondVR is expected): ' + n)
-            if os.path.splitext(n)[1].lower() in SOURCE_EXT or parts[-1] == 'build.bat':
+            if (os.path.splitext(n)[1].lower() in SOURCE_EXT and parts[-1] != 'README.md') or parts[-1] == 'build.bat':
                 problems.append('looks like source code: ' + n)
         have = {n.split('/')[1] for n in names if n.count('/') == 1}
         for missing in sorted(EXPECTED - have):
             problems.append('missing: ' + missing)
         for extra in sorted(have - EXPECTED):
             problems.append('not expected: ' + extra)
-        if 'SplitSecondVR/d3d9.dll' in names:
-            dll = z.read('SplitSecondVR/d3d9.dll')
-            pe = struct.unpack_from('<I', dll, 0x3C)[0]
-            if dll[:2] != b'MZ' or dll[pe:pe + 4] != b'PE\0\0' or struct.unpack_from('<H', dll, pe + 4)[0] != 0x14C:
-                problems.append('d3d9.dll is not a 32-bit (x86) Windows DLL')
+        for dll_name in ('d3d9.dll', 'openxr_loader.dll'):  # the game is 32-bit: so must be what it loads
+            if 'SplitSecondVR/' + dll_name in names:
+                dll = z.read('SplitSecondVR/' + dll_name)
+                pe = struct.unpack_from('<I', dll, 0x3C)[0]
+                if dll[:2] != b'MZ' or dll[pe:pe + 4] != b'PE\0\0' or struct.unpack_from('<H', dll, pe + 4)[0] != 0x14C:
+                    problems.append(dll_name + ' is not a 32-bit (x86) Windows DLL')
     version = re.search(r'#define\s+SSVR_VERSION\s+"([^"]+)"', open(os.path.join(HERE, '..', 'src', 'core.h')).read()).group(1)
     if os.path.basename(path) != 'SplitSecondVR-%s.zip' % version:
         problems.append('the zip is named %s but the version in core.h is %s' % (os.path.basename(path), version))

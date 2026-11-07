@@ -1,4 +1,5 @@
-// OpenVR / SteamVR session.
+// OpenVR / SteamVR session - or, with [VR] Api=openxr, an OpenXR one (OpenXrLoop here, the runtime calls in openxr_runtime.cpp: the stereo scene is a
+// projection layer, the virtual screen and the HUD panel are quad layers, recentring is a reference pose kept in this file).
 //
 // Milestone M1 (this file): the game's finished picture on a virtual screen in front of the player.  Three parties are involved:
 //   * the compositor thread (VrThread) owns the OpenVR session: it starts it, then loops on WaitGetPoses and submits a dark scene

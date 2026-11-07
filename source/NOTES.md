@@ -513,6 +513,31 @@ the instructions are the same.  The cinematic bars and fades were recognised by 
 shader a015a399) and the research UI skip groups use it now.  Everything else is matched by constant names or addresses.  Headless check on the retail install: "the game's cinematic bars are drawn as
 head-locked bars" at the race start; the camera turn / culling hooks run as on Steam (user: culling fine).
 
+## 7y. OpenXR as the other way to the headset (version 1.2, `[VR] Api=openxr`)
+Ported from BlurVR's `openxr_runtime.cpp` (BlurVR NOTES 27), reshaped for this mod's compositor-thread design.  `vr_runtime.cpp` keeps everything on the game side (shared texture ring, HUD ring, pose
+publishing, `VrGetEyeInfo`); `VrThread` starts `OpenXrLoop` instead of the OpenVR loop when `Api=openxr`.  Nothing outside `vr_runtime.cpp` knows which API is in use (`StereoRenderPose`, `VrGetPose`,
+`VrGetEyeInfo` give the same things; the pose is in the seated space either way).
+* **Session** (`openxr_runtime.cpp`): the 32-bit `openxr_loader.dll` from the mod folder (no import library), instance with `XR_KHR_D3D11_enable`, a D3D11 device on the runtime's adapter (LUID from
+  `xrGetD3D11GraphicsRequirementsKHR`), a LOCAL (seated) and a VIEW reference space.  `XrRuntimeInit` returns 1 / 0 / -1 (running / try again in 5 s / never): "no headset yet", an instance that cannot be
+  created yet and a session that does not become ready are retries (up to the same 10 minutes as OpenVR); a missing loader, runtime or extension is final.  `[VR] OpenXRRuntime` sets `XR_RUNTIME_JSON` before
+  the loader looks.  The field of view and the eye-to-head transforms are read once (the stereo code builds its matrices from them, like it does from `GetProjectionRaw` / `GetEyeToHeadTransform`); `down` is
+  stored positive like the OpenVR path does.
+* **Frames**: `xrWaitFrame` is the pacing (as `WaitGetPoses` is), the head is `xrLocateSpace(VIEW in LOCAL)` at the predicted display time.  The frame is ended by `XrRuntimeEndFrame` with up to two layers:
+  the stereo scene is a projection layer whose eye poses are `renderPose * eyeToHead` - the pose the picture was rendered from, so the runtime reprojects the 60 fps picture like `TextureWithPose` -
+  and the virtual screen / the HUD panel are quad layers (the HUD with premultiplied alpha, `BLEND_TEXTURE_SOURCE_ALPHA`; head-locked ones in the VIEW space).  A frame with nothing to show is ended with
+  no layers (SteamVR keeps a new session SYNCHRONIZED with `shouldRender` false until a frame has layers, so SYNCHRONIZED counts as render).
+* **Pictures**: the shared textures of the game's D3D9Ex device are opened on the runtime's device as before; every OpenXR layer needs its picture in a swapchain image, so the compositor thread does one
+  `CopyResource` per new picture (swapchain format `B8G8R8A8_UNORM_SRGB`, which decodes like OpenVR's `ColorSpace_Gamma`; `_UNORM` as the fallback).  Two swapchains, one per channel (picture, HUD).  A layer is
+  submitted again without a copy while the game has not drawn anything new (`latestSeq` / `hudSeq`): a swapchain layer shows its last released image, so a 60 fps game on a 90 Hz headset copies 60 times a second.
+  The sequence number is only remembered once the layer was made (`XrRuntimeEndFrame` returns the channels), so a frame the runtime did not want rendered cannot leave a stale picture on the screen.
+* **Recentring**: OpenXR has no `ResetZeroPose`.  F9 sets `g.ref` (the head's position and yaw, like SteamVR's seated zero pose); the published head pose is `ref^-1 * pose`, the layers get `ref * pose` back.
+  A recentre in the runtime (`XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING` for LOCAL) resets `ref` to the identity, since LOCAL moved.  A picture rendered just before an F9 is shown against the new
+  reference for a frame or two.  The virtual screen is placed on a head pose like the overlay was (`FacingPanelPose`) and kept as a pose in the game's space; the HUD panel is `(0, HudHeight, -HudDistance)`.
+* **Not done / different**: `HudCurve` (the core spec has no curved quads), the dark scene layer behind the screen (OpenXR is black behind quads), and SteamVR's overlay features for the two panels.
+* **Verified**: builds (Zig), `check_ini_defaults.py` reads `Api` / `OpenXRRuntime`.  Not yet run with a headset: the first headset test must read the `OpenXR:` / `VR:` lines of the log (instance,
+  swapchain formats, first copy, `VR: session up (OpenXR)`), then check the scene's orientation, the HUD's alpha (the sRGB decode of premultiplied colour may thin the text edges a little), F9, and the screen
+  at the intro.
+
 ## 8. What is left
 * **Phase 2 leftovers**: light shafts (shaders exist, never seen in a capture) are not handled; the cascaded shadow maps and the 512x512 reflection pass of races are not per eye.
   Done: bloom (local blurs + shared exposure: fine as it is), vignette and lens flare (7k).

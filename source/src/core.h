@@ -3,7 +3,7 @@
 #include "common.h"
 
 // Version of the mod, shown in the log.
-#define SSVR_VERSION "1.1"
+#define SSVR_VERSION "1.2"
 
 // Handle of this DLL (d3d9.dll proxy).
 extern HMODULE g_selfModule;
