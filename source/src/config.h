@@ -16,7 +16,11 @@ struct Config {
     // [VR]
     int vrApi = kVrApiOpenVr;                        // Api: how the headset is reached: openvr (SteamVR, the default) or openxr (the system's active OpenXR runtime; vr_runtime.cpp, openxr_runtime.cpp)
     char openxrRuntime[MAX_PATH] = "";               // OpenXRRuntime: the .json of the OpenXR runtime to use instead of the system's active one (empty = the system's); only with Api=openxr
-    double ipd = 0.064;                              // eye separation (metres) when there is no headset to ask (Headless=1)
+    int desktopView = 0;                             // DesktopView: what the window on the desktop shows while the headset runs: 0 = off (a small window with "Playing in VR"), 1 = left eye, 2 = right eye, 3 = both (the last three borderless over the monitor); desktop_view.cpp
+    int upscale = 0;                                 // Upscale: 1 = the game renders at its resolution and the headset gets a larger picture, made on the Direct3D 11 side (upscale_d3d11.cpp)
+    double upscaleFactor = 1.5;                      // UpscaleFactor: the headset picture is this many times as wide and high as the game's (1 to 4)
+    double upscaleSharpness = 0.75;                  // UpscaleSharpness: 0 = no sharpening after the upscale, 1 = the strongest
+    double ipd = 0.064;                             // eye separation (metres) when there is no headset to ask (Headless=1)
     int vrHeadless = 0;                              // test mode without a headset: shared texture and frame dump only
     double fakeHeadSweep = 0;                        // test (headless only): the fake head turns by this many degrees per second
     double fakeHeadYaw = 0, fakeHeadPitch = 0;       // test (headless only): a head turned by this many degrees, to test the culling
@@ -50,7 +54,8 @@ struct Config {
     int recenterKey = 0x78;                          // F9: recenter (SteamVR's seated zero pose) and put the screen in front of you
     int dumpKey = 0x65;                              // Num5: save the picture handed to SteamVR as SplitSecondVR_frame_NN.bmp
     // [Render]
-    int customWidth = 0, customHeight = 0; // extra display mode offered to the game (with Stereo: 2880x1620 unless set; 0 = off)
+    int customWidth = 0, customHeight = 0; // Resolution: the extra display mode offered to the game, and when written in the ini the resolution it starts with (with Stereo: 2880x1620 unless set; 0 = off)
+    bool customExplicit = false;           // [Render] Resolution=WIDTHxHEIGHT is written in the ini: that size is also the one the game starts with (window_spoof.cpp, ApplyIniResolution)
     int forceNoVsync = 0;                  // 1 = present without V-Sync (with Stereo: on unless set)
     int startAtSavedSize = 0;              // 1 = answer the game's window-size queries with its saved video mode (window_spoof.cpp)
     int startWidth = 0, startHeight = 0;

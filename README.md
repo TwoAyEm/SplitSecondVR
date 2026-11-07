@@ -9,7 +9,7 @@ Play Split/Second in a headset, seated, in true stereo 3D: the menus and the rac
 
 [Download the latest release](https://github.com/TwoAyEm/SplitSecondVR/releases)
 
-**Contents:** [What it does](#what-it-does) · [Requirements](#requirements) · [Install](#install) · [Resolution](#resolution) · [Performance](#performance) · [Keys](#keys) · [Settings](#settings) · [OpenXR](#openxr-optional) · [How it works](#how-it-works) · [Known limitations](#known-limitations) · [Troubleshooting](#troubleshooting) · [What is new](#what-is-new) · [License](#license)
+**Contents:** [What it does](#what-it-does) · [Requirements](#requirements) · [Install](#install) · [Resolution](#resolution) · [Performance](#performance) · [Keys](#keys) · [Settings](#settings) · [Upscaling](#upscaling) · [OpenXR](#openxr-optional) · [How it works](#how-it-works) · [Known limitations](#known-limitations) · [Troubleshooting](#troubleshooting) · [What is new](#what-is-new) · [License](#license)
 
 ## What it does
 
@@ -20,7 +20,9 @@ Play Split/Second in a headset, seated, in true stereo 3D: the menus and the rac
 - **The game's 2D layer** (menu text, "press Enter", the race HUD) is a sharp panel of its own instead of being drawn across both eyes.
 - **Cinematic bars and fades** (race intro, pause menu, tutorials) are bars and dimming locked to your head.
 - **60 fps:** the game runs at 60 fps instead of its own 30, with the engine still doing its original 60 simulation steps a second, so physics, timers and scripted events behave as at 30 fps. The VR runtime reprojects that to the headset's rate.
-- Game controls are unchanged.
+- **The window on the desktop** is a small "Playing in VR" window by default (so the game does not draw a second picture for the monitor), or, if you prefer, one eye or both eyes in a borderless window over the monitor: `DesktopView`. See [Settings](#settings).
+- **Upscaling** (optional): the headset can get a larger, sharpened picture than the game renders, made on the graphics card (AMD FidelityFX Super Resolution 1.0). See [Upscaling](#upscaling).
+- Game controls are unchanged; the game controller keeps working while you are in the headset and the desktop window is not the one in front.
 
 ## Requirements
 
@@ -34,8 +36,9 @@ Play Split/Second in a headset, seated, in true stereo 3D: the menus and the rac
 1. Download the zip of the latest version from the [releases page](https://github.com/TwoAyEm/SplitSecondVR/releases) and unzip it so that the `SplitSecondVR` folder sits inside your Split Second folder (next to `SplitSecond.exe`), e.g. `...\steamapps\common\SplitSecond\SplitSecondVR\`
 2. Run `SplitSecondVR\install.bat` (copies `d3d9.dll` next to `SplitSecond.exe`). `uninstall.bat` removes it again.
 3. Start SteamVR with the headset on, then launch Split Second from Steam. SteamVR is also started for you; the mod keeps trying for 10 minutes. If the headset is not connected when the game starts, the game runs flat and VR starts by itself once the runtime sees the headset. (To use OpenXR instead of SteamVR's OpenVR, see [OpenXR](#openxr-optional).)
-4. In **Options > Graphics** pick the extra resolution entry (see [Resolution](#resolution)) and keep **Quality** on Low, Medium or High (Very High renders at 2x2 supersampling: about 2.5x the GPU work of High, see [Performance](#performance)).
+4. In **Options > Graphics** pick the extra resolution entry, or write `Resolution=3840x2160` (any size) under `[Render]` in the ini (see [Resolution](#resolution)), and keep **Quality** on Low, Medium or High (Very High renders at 2x2 supersampling: about 2.5x the GPU work of High, see [Performance](#performance)).
 5. Intro movies, loading screens and anything else that is not a 3D scene appear on the virtual screen in front of you. **F9** recentres and puts the screen in front of you again.
+6. The game runs in a window on the desktop (it no longer takes the whole screen exclusively): by default a small window that says "Playing in VR". The game controller works whatever window is in front; for the **keyboard**, click that window once so that it has the focus. See `DesktopView` under [Settings](#settings).
 
 To go back to the plain game at any time: run `SplitSecondVR\uninstall.bat`.
 
@@ -53,12 +56,12 @@ Menus and races are told apart automatically; `SceneKind=1` or `2` forces menu o
 
 ## Resolution
 
-The back buffer is split in two (1920x1080 = 960x1080 per eye), which is soft in an Index. With Stereo on, `[Render] CustomWidth` / `CustomHeight` default to **2880x1620** (1440x1620 per eye, about the Index panel) and add one more entry to **Options > Graphics > Resolution**: pick it there once, the game remembers it.
+The back buffer is split in two (1920x1080 = 960x1080 per eye), which is soft in an Index. With Stereo on, `[Render] Resolution` defaults to **2880x1620** (1440x1620 per eye, about the Index panel) and adds one more entry to **Options > Graphics > Resolution**: pick it there once, the game remembers it. Or write `Resolution=3840x2160` (any size) under `[Render]` in the ini: the game then starts with that size every time.
 
 | Size | Per eye | Notes |
 |---|---|---|
 | 1920x1080 | 960x1080 | the game's own entry; light, soft |
-| 2304x1296 | 1152x1296 | `CustomWidth` / `CustomHeight`; for when "free VA" gets low |
+| 2304x1296 | 1152x1296 | `Resolution=2304x1296`; for when "free VA" gets low |
 | 2880x1620 | 1440x1620 | the extra entry the mod adds (about the Index panel) |
 | 3840x2160 | 1920x2160 | a built-in entry; with Quality High a good setting for an RTX 3060 |
 
@@ -102,7 +105,7 @@ The mod has three states:
 | `1` | `1` | **VR.** |
 | `1` | `0` | **Flat.** No VR session, no stereo, no wider culling; only `Use60Fps` still does something. |
 
-The ini that ships has five settings:
+The ini that ships has six settings:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -110,6 +113,7 @@ The ini that ships has five settings:
 | `[VR] Stereo` | `1` | The VR mod: stereo scenes, the VR session, the wider culling. `0` = the plain game, no VR |
 | `[VR] MotionBlur` | `1` | The game's camera motion blur (only drawn at High quality and up): `1` = drawn per eye with head turns left out (costs 2-3 ms a frame), `0` = off. The built-in default is 1 (on); the shipped ini shows `0` so the option is visible - edit the value or delete the line to turn the blur on |
 | `[VR] Api` | `openvr` | How the headset is reached: `openvr` = SteamVR's OpenVR, `openxr` = the system's active OpenXR runtime (see [OpenXR](#openxr-optional): it needs a runtime with a 32-bit build). If OpenXR cannot start, the game stays flat and the log says why |
+| `[VR] DesktopView` | `off` | What the window on the desktop shows while the headset runs: `off` = a small window saying "Playing in VR", `left` / `right` / `both` = that eye / both eyes in a borderless window over the monitor (see below) |
 | `[Render] Use60Fps` | `1` | The game runs at 60 fps instead of its own 30 (done while the game runs: no file is changed); `0` = the game's own 30 fps. The engine keeps its original 60 simulation steps a second (one step per frame at the original step length), so physics, timers, animations and scripted events behave as at 30 fps (the community 60 fps patch runs 120 steps a second, which made step-counted things like gates run twice as fast). Needs GPU headroom: lower the in-game quality if it stays under 60. It checks the game's bytes first and does nothing on another build |
 
 ### `[General]`
@@ -126,6 +130,7 @@ The ini that ships has five settings:
 | `Stereo` | `1` | See above |
 | `Api` | `openvr` | `openvr` = SteamVR's OpenVR, `openxr` = the system's active OpenXR runtime; anything else is read as `openvr` |
 | `OpenXRRuntime` | (empty) | Only with `Api=openxr`: the full path of the `.json` of the OpenXR runtime to use instead of the system's active one (empty = the system's). Used for this game only |
+| `DesktopView` | `off` | What the window on the desktop shows while the headset runs. `off` = a normal small window with the game's icon and "Playing in VR" (the game's picture is not drawn there at all, which saves GPU time; click the window to give the game the keyboard; the game controller works without that). `left`, `right`, `both` = the window is made borderless and covers the whole monitor and shows the left eye's view, the right eye's view, or both side by side (menus and loading screens, which the headset shows on its virtual screen, are shown whole). The game is always run in a window (never exclusive full screen) so that this works, and a flat game without a headset yet is a borderless window over the monitor too. Clicking another window does not minimise the game, and the game cannot move the mouse pointer while the headset runs. The HUD panel is not part of this picture, as it is not part of the picture handed to the headset |
 | `ScreenWidth`, `ScreenDistance`, `ScreenHeight` | `3.6`, `3.0`, `0.0` | The virtual screen for flat pictures (metres: width, distance, height relative to the eyes) |
 | `HudOverlay` | `1` | The game's 2D layer is a panel of its own; `0` = drawn into the picture |
 | `HudWidth`, `HudDistance`, `HudHeight` | `8.64`, `6.0`, `0.0` | The HUD panel (metres) |
@@ -139,6 +144,9 @@ The ini that ships has five settings:
 | `Vignette`, `LensFlare` | `1`, `1` | `1` = per eye; `0` turns one off; `Vignette=2` / `LensFlare=0` give the game's mono version |
 | `MotionBlur` | `1` | The game's camera motion blur (drawn at High quality and up): `1` = per eye with `MotionBlurStrength`, head turns excluded (costs 2-3 ms a frame); `0` = replaced by a plain copy. With `Stereo=0` the game draws its own blur |
 | `MotionBlurStrength` | `0.5` | Scale of the per-eye blur (1 = the game's) |
+| `Upscale` | `0` | `1` = the stereo scene is upscaled on the graphics card before the headset runtime gets it: the game renders at its usual resolution and the headset gets a picture `UpscaleFactor` times as wide and high (an edge-adaptive upscale, the algorithm of AMD FidelityFX Super Resolution 1.0, and a sharpening). The virtual screen and the HUD panel are untouched. Off by default; see [Upscaling](#upscaling) |
+| `UpscaleFactor` | `1.5` | How many times as wide and high the headset picture is, 1 to 4 (3840x2160 at `1.5` gives 5760x3240) |
+| `UpscaleSharpness` | `0.75` | The sharpening after the upscale: 0 = none, 1 = the strongest |
 | `FpsCounter` | `0` | `1` = a small gauge in the headset shows how many frames a second the game presents (in menus and races, not on the virtual screen), with a graph of the last 18 seconds under it. It stays in front of your face, a little to the lower left, and is green at the rate the game aims for (60, or 30 without `Use60Fps`), yellow below it and red far below. The line of the graph has the same colours and is scaled from the lowest to the highest rate of those seconds. **F8** switches it in game |
 | `RecenterKey`, `CullToggleKey`, `DumpKey`, `FpsKey` | `0x78`, `0x60`, `0x65`, `0x77` | Virtual-key codes (hex): F9, Num0, Num5, F8 |
 | `Headless` | `0` | `1` = test mode without a headset (shared texture and frame dump only; used by the test scripts); `Ipd` (0.064) is then the eye separation; `FakeHeadYaw` / `FakeHeadPitch` / `FakeHeadSweep` turn a fake head by degrees / degrees per second |
@@ -160,9 +168,17 @@ The ini that ships has five settings:
 | Key | Default | What it does |
 |---|---|---|
 | `Use60Fps` | `1` | See above |
-| `CustomWidth`, `CustomHeight` | `2880`, `1620` with Stereo on, `0` = none | The extra resolution entry in Options > Graphics |
+| `Resolution` | `2880x1620` with Stereo on | The size of the extra entry in Options > Graphics, written as `3840x2160`. **When the line is in the ini** (not left out or commented), that size is also the resolution the game starts with: it is put into the game's settings file (`Documents\Disney Interactive Studios\Split Second\config_ss.cfg`, a copy of it is kept once as `config_ss.cfg.splitsecondvr.bak`) before the game reads it, so the ini wins over what was picked in the options at every start. Leave the line out to use the game's own choice |
 | `ForceNoVSync` | on with Stereo | Present without V-Sync (the game's own frame limiter and the compositor pace the frames) |
 | `StartAtSavedSize`, `StartWidth`, `StartHeight`, `FitDesktopWindow` | `0` | Window size handling |
+
+## Upscaling
+
+With `Upscale=1` under `[VR]` (off by default) the game still renders at its usual resolution and the headset gets a picture `UpscaleFactor` times as wide and high, made on the graphics card after the frame is drawn: an edge-adaptive upscale (the algorithm of AMD FidelityFX Super Resolution 1.0, EASU) followed by a sharpening (RCAS) whose strength is `UpscaleSharpness`. Each eye is done on its own, so nothing is taken across the seam. It applies to the stereo scene (races and menus drawn in 3D); the virtual screen and the HUD panel are untouched. It works with both `Api` values.
+
+- Set `UpscaleFactor` yourself (1 to 4, default 1.5): there is no automatic size. `UpscaleSharpness` is 0 to 1 (default 0.75).
+- The upscaled picture is kept in two textures of its size (about 75 MB each at 5760x3240) next to the game's own, in a 32-bit program: if the game runs out of memory late in a race (watch `free VA` in the log's `stats:` lines), lower `UpscaleFactor` or set `Upscale=0`.
+- The headset panel has fewer pixels per eye than the game's 3840x2160 picture, so at that resolution the gain is small; the upscale pays off when you lower the game's resolution (for example the 2880x1620 entry) and let the graphics card make up the size.
 
 ## OpenXR (optional)
 
@@ -187,7 +203,7 @@ Api=openxr
   - **Panels:** the virtual screen and the HUD panel are OpenXR quad layers instead of SteamVR overlays. `HudCurve` (a curved panel) has no effect, and SteamVR's overlay settings do not apply to them.
 - Pictures reach the runtime as images copied on the GPU into OpenXR swapchains, and only when the game has drawn a new one, so the cost is about the same as with OpenVR.
 - `openxr_loader.dll` in the `SplitSecondVR` folder is the 32-bit OpenXR loader of the Khronos Group (see `LICENSE_openxr.txt`). It is only loaded with `Api=openxr`; copy it too if you update by replacing single files.
-- OpenXR is new in 1.2 and has been checked to build and pack, but a first run in the headset is still to be reported: please send `SplitSecondVR.log` with any problem.
+- OpenXR is new in 1.2. It has been run in a Valve Index through SteamVR's OpenXR runtime, where a race ran at the same frame rate as with OpenVR (the GPU, not the API, was the limit at Very High). Other runtimes are untested: please send `SplitSecondVR.log` with any problem.
 
 ## How it works
 
@@ -205,6 +221,7 @@ Source code: [github.com/TwoAyEm/SplitSecondVR](https://github.com/TwoAyEm/Split
 
 - The vignette and lens flare are drawn per eye; **light shafts** are untouched; the race's **cascaded shadows and reflections are mono**; cascaded shadows and objects far outside the view still follow the game's own camera.
 - **Rolled cinematic cameras** can be uncomfortable.
+- The eye views of `DesktopView=left` / `right` / `both` do not show the HUD panel (it is a separate texture, as in the headset's picture) and show the game's cinematic bars; the keyboard needs the game's window to have the focus.
 - With `Api=openxr`, `HudCurve` has no effect (see [OpenXR](#openxr-optional)).
 - Very High quality renders at 2x2 supersampling and is about 2.5x the GPU work of High (see [Performance](#performance)).
 
@@ -215,6 +232,8 @@ Source code: [github.com/TwoAyEm/SplitSecondVR](https://github.com/TwoAyEm/Split
 - **Something looks wrong in the headset:** press **Num5** while it is on screen. The mod saves `SplitSecondVR_frame_NN.bmp` (the picture given to the headset) and `SplitSecondVR_hud_NN.bmp` in the `SplitSecondVR` folder: attach them to the report. **Num6** saves the G-buffer / HDR / floor-reflection targets.
 - **Slow (under 60 fps):** lower the in-game **Quality** first (Very High renders at 2x2 supersampling), then the resolution. **Num7** (with `Log=1`) writes timing lines to the log.
 - **The game runs out of memory late in a race:** the game is 32-bit. With `Log=1` read the "free VA" figure in the `stats:` lines; keep it above ~300 MB by using 2880x1620 or 2304x1296.
+- **The keyboard does nothing:** the game only reads the keyboard while its window has the focus. Click the "Playing in VR" window once (the game controller does not need that).
+- **The window on the desktop is in the way:** set `DesktopView=off` (a small window; move or minimise it as you like).
 - **To run the game flat,** set `Stereo=0` (no VR; `Use60Fps` still works), or `Enabled=0` (the mod does nothing), or run `uninstall.bat`.
 - **Bug reports** should include `SplitSecondVR.log`: set `Log=1` under `[General]`, reproduce the problem, close the game, and send `SplitSecondVR\SplitSecondVR.log`.
 
@@ -224,13 +243,29 @@ Source code: [github.com/TwoAyEm/SplitSecondVR](https://github.com/TwoAyEm/Split
 
 **OpenXR as an alternative to SteamVR's OpenVR**
 
-- **`[VR] Api=openxr`** runs the mod on the system's active OpenXR runtime instead of SteamVR's OpenVR. `Api=openvr`, the default, is unchanged. **`[VR] OpenXRRuntime`** picks another runtime's `.json`. See [OpenXR](#openxr-optional).
-- New files next to `openvr_api.dll`: `openxr_loader.dll` (the 32-bit OpenXR loader of the Khronos Group) and `LICENSE_openxr.txt`. The loader is only used with `Api=openxr`.
-- `install.bat` says that an OpenXR runtime can be started instead of SteamVR.
-- The OpenXR headers are in `source\third_party\openxr`, the code is in `source\src\openxr_runtime.cpp` (`source\NOTES.md`, section 7y), and `build.bat` needs nothing new.
-- New host check in `source\tools`: `openxr_check.py` tests the loader and the runtime without the game (with `--system` it also starts the runtime and runs frames of test pictures in the headset).
-- **New, off by default: an FPS gauge in the headset** (`[VR] FpsCounter=1`, or **F8** in game), ported from BlurVR: the frame rate the game presents, with a graph of the last 18 seconds, coloured against the rate the game aims for. See [Settings](#settings).
-- The README is now `README.md`.
+- **`[VR] Api=openxr`** runs the mod on the system's active OpenXR runtime instead of SteamVR's OpenVR. `Api=openvr`, the default, is unchanged. **`[VR] OpenXRRuntime`** picks another runtime's `.json`. See [OpenXR](#openxr-optional). Run in a Valve Index through SteamVR's OpenXR runtime; a race ran at the same frame rate as with OpenVR.
+- New files next to `openvr_api.dll`: `openxr_loader.dll` (the 32-bit OpenXR loader of the Khronos Group) and `LICENSE_openxr.txt`. The loader is only used with `Api=openxr`. `install.bat` says that an OpenXR runtime can be started instead of SteamVR.
+
+**The window on the desktop**
+
+- **New: `[VR] DesktopView`** (`off` by default, ported from BlurVR). `off`: a small window with the game's icon and "Playing in VR"; the game does not draw a picture for the monitor, which saves GPU time. `left`, `right`, `both`: a borderless window over the monitor with that eye's view, or both eyes side by side. See [Settings](#settings).
+- **The game now always runs in a window** (it used to be exclusive full screen at the video mode's size), which is what makes the modes above possible.
+- **Input while you are in the headset:** the game controller is read in the background, so it keeps working when another window has the focus; the game no longer minimises itself when you click another window; and it can no longer pin the mouse pointer to a corner of the screen. The keyboard still needs the game's window to have the focus (click it).
+
+**Resolution**
+
+- **New: `[Render] Resolution=3840x2160`** replaces `CustomWidth` / `CustomHeight` (which are no longer read). It is still the extra entry in the game's resolution list; when the line is written in the ini it is also the resolution the game starts with, every time (the size is put into the game's settings file, a copy of which is kept once as `config_ss.cfg.splitsecondvr.bak`). Leave it out to use the size picked in the game's options.
+
+**Upscaling and gauge** (both off by default)
+
+- **New: an upscaler** (`[VR] Upscale=1`, with `UpscaleFactor` and `UpscaleSharpness`): the game renders at its usual resolution and the headset gets a larger picture, made on the graphics card with AMD FidelityFX Super Resolution 1.0 (an edge-adaptive upscale and a sharpening), ported from BlurVR. New file `LICENSE_fsr.txt`. See [Upscaling](#upscaling).
+- **New: an FPS gauge in the headset** (`[VR] FpsCounter=1`, or **F8** in game), ported from BlurVR: the frame rate the game presents, with a graph of the last 18 seconds, coloured against the rate the game aims for.
+
+**For developers**
+
+- The OpenXR headers are in `source\third_party\openxr`; the code is in `source\src\openxr_runtime.cpp`, `upscale_d3d11.cpp`, `desktop_view.cpp` and `desktop_message.cpp` (`source\NOTES.md`, sections 7y to 7aa). `build.bat` now also links `gdi32`.
+- New host checks in `source\tools`: `openxr_check.py` (the loader and the runtime without the game; with `--system` it starts the runtime and runs test frames), `upscale_check.py` and `desktop_message_check.py`.
+- The README is now `README.md`; `CLAUDE.md` describes the code for AI assistants.
 
 ### Version 1.1
 
@@ -251,4 +286,4 @@ The first release: a `d3d9.dll` proxy that renders the game's menus and races in
 
 ## License
 
-SplitSecondVR is released under the [BSD 3-Clause License](https://github.com/TwoAyEm/SplitSecondVR/blob/main/LICENSE.txt). `openvr_api.dll` is Valve's and comes with its own license (`LICENSE_openvr.txt`). `openxr_loader.dll` is the Khronos Group's OpenXR loader (Apache-2.0 or MIT, `LICENSE_openxr.txt`).
+SplitSecondVR is released under the [BSD 3-Clause License](https://github.com/TwoAyEm/SplitSecondVR/blob/main/LICENSE.txt). `openvr_api.dll` is Valve's and comes with its own license (`LICENSE_openvr.txt`). `openxr_loader.dll` is the Khronos Group's OpenXR loader (Apache-2.0 or MIT, `LICENSE_openxr.txt`). The upscaling follows AMD's FidelityFX Super Resolution 1.0 algorithm (MIT, `LICENSE_fsr.txt`).

@@ -28,6 +28,41 @@ static int ReadIniApi(const char* section, const char* key, int defaultValue)
         return defaultValue;
     return _stricmp(buf, "openxr") == 0 ? kVrApiOpenXr : kVrApiOpenVr;
 }
+// Resolution=WIDTHxHEIGHT (3840x2160; an x, X, * or , between the numbers).  False when the key is missing or is not two sizes of at least 320 x 200.
+static bool ReadIniResolution(const char* section, const char* key, int* width, int* height)
+{
+    char buf[64];
+    GetPrivateProfileStringA(section, key, "", buf, sizeof(buf), IniFilePath().c_str());
+    char* end = NULL;
+    long w = strtol(buf, &end, 10);
+    if (!end || end == buf || (*end != 'x' && *end != 'X' && *end != '*' && *end != ','))
+        return false;
+    char* second = end + 1;
+    long h = strtol(second, &end, 10);
+    if (end == second || w < 320 || h < 200 || w > 16384 || h > 16384)
+        return false;
+    *width = (int)w;
+    *height = (int)h;
+    return true;
+}
+// DesktopView: off / left / right / both (the numbers 0 to 3 as well); anything else is read as the default, off.
+static int ReadIniDesktopView(const char* section, const char* key, int defaultValue)
+{
+    char buf[64];
+    GetPrivateProfileStringA(section, key, "", buf, sizeof(buf), IniFilePath().c_str());
+    if (!buf[0])
+        return defaultValue;
+    if (!_stricmp(buf, "off"))
+        return 0;
+    if (!_stricmp(buf, "left"))
+        return 1;
+    if (!_stricmp(buf, "right"))
+        return 2;
+    if (!_stricmp(buf, "both"))
+        return 3;
+    int number = (int)strtol(buf, NULL, 0);
+    return number >= 0 && number <= 3 ? number : defaultValue;
+}
 // A text value (a path), without the quotes it may be written in.  buf holds the default when the key is missing.
 static void ReadIniString(const char* section, const char* key, const char* defaultValue, char* buf, DWORD size)
 {
@@ -56,6 +91,18 @@ void LoadConfig()
     const int stereo = g_cfg.stereo;
     g_cfg.vrApi = ReadIniApi("VR", "Api", kVrApiOpenVr);
     ReadIniString("VR", "OpenXRRuntime", "", g_cfg.openxrRuntime, sizeof(g_cfg.openxrRuntime));
+    g_cfg.desktopView = ReadIniDesktopView("VR", "DesktopView", 0);
+    g_cfg.upscale = stereo ? ReadIniInt("VR", "Upscale", 0) : 0;
+    g_cfg.upscaleFactor = ReadIniDouble("VR", "UpscaleFactor", 1.5);
+    g_cfg.upscaleSharpness = ReadIniDouble("VR", "UpscaleSharpness", 0.75);
+    if (g_cfg.upscaleFactor < 1.0)
+        g_cfg.upscaleFactor = 1.0;
+    if (g_cfg.upscaleFactor > 4.0)
+        g_cfg.upscaleFactor = 4.0;
+    if (g_cfg.upscaleSharpness < 0.0)
+        g_cfg.upscaleSharpness = 0.0;
+    if (g_cfg.upscaleSharpness > 1.0)
+        g_cfg.upscaleSharpness = 1.0;
     g_cfg.vrHeadless = ReadIniInt("VR", "Headless", 0);
     g_cfg.ipd = ReadIniDouble("VR", "Ipd", 0.064);
     g_cfg.fakeHeadYaw = ReadIniDouble("VR", "FakeHeadYaw", 0.0);
@@ -97,8 +144,9 @@ void LoadConfig()
     g_cfg.dumpKey = ReadIniInt("VR", "DumpKey", 0x65);
 
     // The VR set-up wants the Index-sized extra resolution (1440x1620 per eye) and no V-Sync (the game's own frame limiter and the compositor pace the frames).
-    g_cfg.customWidth = ReadIniInt("Render", "CustomWidth", stereo ? 2880 : 0);
-    g_cfg.customHeight = ReadIniInt("Render", "CustomHeight", stereo ? 1620 : 0);
+    g_cfg.customWidth = stereo ? 2880 : 0; // the extra entry of the game's resolution list, and (when written in the ini) the resolution the game starts with
+    g_cfg.customHeight = stereo ? 1620 : 0;
+    g_cfg.customExplicit = ReadIniResolution("Render", "Resolution", &g_cfg.customWidth, &g_cfg.customHeight);
     g_cfg.forceNoVsync = ReadIniInt("Render", "ForceNoVSync", stereo ? 1 : 0);
     g_cfg.use60Fps = ReadIniInt("Render", "Use60Fps", 1);
     g_cfg.startAtSavedSize = ReadIniInt("Render", "StartAtSavedSize", 0);

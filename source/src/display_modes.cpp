@@ -3,6 +3,7 @@
 #include "config.h"
 #include "core.h"
 #include "d3d_hooks.h"
+#include "desktop_view.h"
 #include "device_hooks.h"
 #include "probe.h"
 #include "vr_runtime.h"
@@ -112,6 +113,7 @@ void AdjustPresentParams(D3DPRESENT_PARAMETERS* pp)
         Log("V-Sync forced off (the game asked for presentation interval 0x%x)", (unsigned)pp->PresentationInterval);
         pp->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
     }
+    DesktopViewAdjustParams(pp); // (a headset session: always a windowed device; the window is shaped by [VR] DesktopView)
     if (!pp || g_cfg.customWidth <= 0 || g_cfg.customHeight <= 0 || !g_direct3D)
         return;
     if (pp->Windowed || pp->BackBufferWidth != (UINT)g_cfg.customWidth || pp->BackBufferHeight != (UINT)g_cfg.customHeight)
@@ -158,6 +160,11 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT adapter, D
     if (pp && g_cfg.enabled)
         LogCreateDeviceRequest(wnd, pp);
     AdjustPresentParams(pp);
+    if (pp && g_cfg.enabled) { // (the game's window sizes are told from what the device is going to be: windowed or not, after the adjustment)
+        WindowSpoofWindowed(pp->Windowed != 0);
+        if (pp->Windowed)
+            WindowSpoofIntendedSize(pp->BackBufferWidth, pp->BackBufferHeight);
+    }
     HRESULT hr = D3DERR_INVALIDCALL;
     if (g_d3dIsEx && pp && out) {
         // SharedTransport: an Ex device (slot 20 of the IDirect3D9Ex vtable).  The game cannot tell, but it has no managed pool
@@ -193,6 +200,7 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT adapter, D
     if (SUCCEEDED(hr) && out && *out) {
         HookDevice(*out);
         ProbeDeviceCreated(*out, flags, pp, g_deviceIsEx);
+        DesktopViewDeviceReady(*out);
         VrStart(*out);
     }
     return hr;

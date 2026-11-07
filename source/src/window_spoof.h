@@ -17,6 +17,9 @@ void InstallWindowSizeSpoof(bool allModules);
 void WindowSpoofIntendedSize(UINT width, UINT height);
 // Windowed or full screen, as the game last asked: the window is only kept within its monitor while the game is windowed.
 void WindowSpoofWindowed(bool windowed);
+// Wrap the window procedure of a window of this thread (the device's focus window) so that WM_SIZE and the size change requests it gets are handled like the
+// game's own window's: [VR] DesktopView gives that window another shape than the game asked for.  Safe to repeat.
+void WindowSpoofAdopt(HWND window);
 // The device exists (only changes what is logged).
 void WindowSpoofDeviceCreated();
 

@@ -32,6 +32,8 @@ struct XrLayerDesc {
 // tangents: per eye left, right, up, down (tan of the half angles, left and down negative like angles); eyeToHead: per eye the pose in OpenVR's layout.
 // Returns 1 = running, 0 = not yet (the runtime has no headset yet: try again later), -1 = never (no runtime / not usable); the reason is in the log.
 int XrRuntimeInit(int attempt, float tangents[2][4], float eyeToHead[2][3][4], ID3D11Device** device, ID3D11DeviceContext** context);
+// The runtime's own render size per eye (recommendedImageRect), as read by XrRuntimeInit; 0 x 0 before.
+void XrRuntimeRecommendedSize(UINT* width, UINT* height);
 // Once per frame, after the previous frame was ended: handle the runtime's events, wait for the next frame, begin it and locate the head.
 // False: no usable pose this frame (the frame, when begun, is ended by XrRuntimeEndFrame).
 bool XrRuntimeNextPose(XrPoseResult* result);

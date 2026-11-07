@@ -45,6 +45,7 @@ struct XrRuntimeState {
     XrFovf fov[2];          // the field of view of each eye as the runtime gave it at start: the one the picture is submitted with
     float eyeToHead[2][3][4];
     int64_t swapchainFormat = 0;
+    UINT recommendedWidth = 0, recommendedHeight = 0;
     Chain chains[kXrChannels];
     ID3D11Device* device = NULL;
     ID3D11DeviceContext* context = NULL;
@@ -528,6 +529,8 @@ int XrRuntimeInit(int attempt, float tangents[2][4], float eyeToHead[2][3][4], I
         return Fail("the stereo view configuration", XR_FAILED(result) ? result : XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED, -1);
     XrViewConfigurationView configViews[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
     g_xr.fn.xrEnumerateViewConfigurationViews(g_xr.instance, g_xr.systemId, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &viewCount, configViews);
+    g_xr.recommendedWidth = configViews[0].recommendedImageRectWidth;
+    g_xr.recommendedHeight = configViews[0].recommendedImageRectHeight;
     Log("OpenXR: system \"%s\", the runtime's own render size %ux%u per eye, largest swapchain %ux%u", systemProperties.systemName,
         configViews[0].recommendedImageRectWidth, configViews[0].recommendedImageRectHeight, systemProperties.graphicsProperties.maxSwapchainImageWidth,
         systemProperties.graphicsProperties.maxSwapchainImageHeight);
@@ -681,6 +684,12 @@ static bool EnsureSwapchain(Chain& chain, UINT width, UINT height)
     Log("OpenXR: swapchain %ux%u, %u images", width, height, imageCount);
     return true;
 }
+void XrRuntimeRecommendedSize(UINT* width, UINT* height)
+{
+    *width = g_xr.recommendedWidth;
+    *height = g_xr.recommendedHeight;
+}
+
 // A picture into the next swapchain image, on the GPU.
 static bool CopyToSwapchain(Chain& chain, ID3D11Texture2D* picture)
 {

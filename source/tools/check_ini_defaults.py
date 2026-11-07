@@ -23,8 +23,8 @@ INTENTIONAL = {('vr', 'motionblur')}
 def code_defaults(path):
     text = open(path, encoding='utf-8').read()
     found = {}
-    # ReadIniInt / ReadIniDouble / ReadIniApi / ReadIniString("Section", "Key", default)
-    for m in re.finditer(r'ReadIni(?:Int|Double|Api|String)\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*([^,)]+?)\s*[,)]', text):
+    # ReadIniInt / ReadIniDouble / ReadIniApi / ReadIniDesktopView / ReadIniString("Section", "Key", default)
+    for m in re.finditer(r'ReadIni(?:Int|Double|Api|String|DesktopView|Resolution)\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*([^,)]+?)\s*[,)]', text):
         found[(m.group(1).lower(), m.group(2).lower())] = m.group(3)
     m = re.search(r'GetPrivateProfileStringA\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]*)"', text)
     if m:
@@ -34,7 +34,7 @@ def code_defaults(path):
 
 def number(text):
     text = text.strip().strip('"')
-    text = {'openvr': '0', 'openxr': '1', 'kvrapiopenvr': '0', 'kvrapiopenxr': '1'}.get(text.lower(), text)  # [VR] Api
+    text = {'openvr': '0', 'openxr': '1', 'kvrapiopenvr': '0', 'kvrapiopenxr': '1', 'off': '0', 'left': '1', 'right': '2', 'both': '3'}.get(text.lower(), text)  # [VR] Api, DesktopView
     try:
         return float(int(text, 0))
     except ValueError:

@@ -7,6 +7,7 @@
 #include "openxr_runtime.h"
 #include "probe.h"
 #include "stereo.h"
+#include "upscale_d3d11.h"
 #include <stdint.h>
 #include <math.h>
 
@@ -27,6 +28,7 @@ static struct VrGlobals {
     ID3D11Texture2D* dark = NULL;
 
     VrEyeInfo eyes[2];
+    UINT recommendedW = 0, recommendedH = 0; // the runtime's own render size per eye (logged)
     volatile LONG started = 0, active = 0, failed = 0, stop = 0;
     volatile LONG placeRequest = 1, recenterRequest = 0, placeUntil = 0;
     CRITICAL_SECTION poseLock;
@@ -45,6 +47,8 @@ static struct VrGlobals {
     IDirect3DSurface9* opaque = NULL; // X8R8G8B8 render target: copying through it makes the alpha channel opaque
     IDirect3DQuery9* fence = NULL;
     UINT sharedW = 0, sharedH = 0;
+    IDirect3DSurface9* desktopSurface = NULL; // this frame's copy for the headset (the desktop window may show a piece of it); NULL when the frame was not copied
+    bool desktopStereo = false;
     bool sharedFailed = false, overlayShown = false, notExLogged = false;
     unsigned long long frames = 0;
 
@@ -175,6 +179,8 @@ static bool PrepareSession()
         float refresh = g.system->GetFloatTrackedDeviceProperty(k_unTrackedDeviceIndex_Hmd, ETrackedDeviceProperty_Prop_DisplayFrequency_Float, &pe);
         uint32_t rw = 0, rh = 0;
         g.system->GetRecommendedRenderTargetSize(&rw, &rh);
+        g.recommendedW = rw;
+        g.recommendedH = rh;
         Log("VR: headset \"%s\", %.0f Hz, SteamVR's recommended render size %ux%u per eye", name, refresh, rw, rh);
         for (int eye = 0; eye < 2; eye++) {
             float l, r, t, b;
@@ -449,6 +455,27 @@ static void ApplyOverlays()
         screenTex->Release();
 }
 
+// The enlarged, sharpened picture for `source` (the finished stereo picture, the two eyes side by side) of frame `sequence` ([VR] Upscale): the loops run at the headset's rate and
+// the game at its own, so the same frame again gives the same texture.  NULL: the picture goes on as it is.  Compositor thread.
+static ID3D11Texture2D* UpscaledPicture(ID3D11Texture2D* source, unsigned long long sequence)
+{
+    static unsigned long long lastSequence = ~0ull;
+    static ID3D11Texture2D *lastSource = NULL, *lastResult = NULL;
+    if (lastResult && lastSequence == sequence && lastSource == source)
+        return lastResult;
+    D3D11_TEXTURE2D_DESC desc;
+    source->GetDesc(&desc);
+    UINT width = 0, height = 0;
+    UpscaleOutputSize(desc.Width, desc.Height, g_cfg.upscaleFactor, &width, &height);
+    ID3D11Texture2D* result = UpscaleFrame(g.d3d11, g.d3d11Context, source, desc.Width, desc.Height, width, height, g_cfg.upscaleSharpness);
+    if (result && g_cfg.vrApi != kVrApiOpenXr)
+        g.d3d11Context->Flush(); // (OpenXR flushes after its copy into the swapchain)
+    lastSequence = sequence;
+    lastSource = source;
+    lastResult = result;
+    return result;
+}
+
 // The OpenXR flavour of VrThread: the same jobs (start the session, publish the head pose, show the latest picture at the headset's rate), done with
 // frames: wait for the runtime's next frame, locate the head, and end the frame with the layers - the stereo scene as a projection layer, the virtual screen
 // and the HUD panel as quads.
@@ -484,6 +511,7 @@ static DWORD OpenXrLoop()
         e.valid = true;
         Log("VR: eye %d tangents left %.3f right %.3f up %.3f down %.3f", eye, e.left, e.right, e.up, e.down);
     }
+    XrRuntimeRecommendedSize(&g.recommendedW, &g.recommendedH);
     ResetReference();
     Log("VR: session up (OpenXR)");
     InterlockedExchange(&g.active, 1);
@@ -550,6 +578,14 @@ static DWORD OpenXrLoop()
             }
             hudCounter = (unsigned long long)g.hudSeq;
             LeaveCriticalSection(&g.texLock);
+            if (stereo && picture && g_cfg.upscale) { // the enlarged, sharpened picture goes into the swapchain in place of the game's
+                ID3D11Texture2D* enlarged = UpscaledPicture(picture, seq);
+                if (enlarged) {
+                    enlarged->AddRef();
+                    picture->Release();
+                    picture = enlarged;
+                }
+            }
             if (picture) {
                 D3D11_TEXTURE2D_DESC desc;
                 picture->GetDesc(&desc);
@@ -654,6 +690,7 @@ static DWORD WINAPI VrThread(LPVOID)
             VRTextureBounds_t full = {0, 0, 1, 1}, leftBounds = {0.0f, 0.0f, 0.5f, 1.0f}, rightBounds = {0.5f, 0.0f, 1.0f, 1.0f};
             ID3D11Texture2D* picture = NULL;
             HmdMatrix34_t renderPose;
+            unsigned long long pictureSequence = 0;
             EnterCriticalSection(&g.texLock);
             LONG slot = g.latestSlot;
             bool stereo = g.latestStereo && slot >= 0 && g.shared11[slot] && GetTickCount() - g.latestTick < 600;
@@ -661,11 +698,18 @@ static DWORD WINAPI VrThread(LPVOID)
                 picture = g.shared11[slot];
                 picture->AddRef();
                 renderPose = g.latestPose;
+                pictureSequence = (unsigned long long)g.latestSeq;
             }
             LeaveCriticalSection(&g.texLock);
+            ID3D11Texture2D* submitted = picture; // (the enlarged, sharpened picture when Upscale is on; the module owns it)
+            if (stereo && g_cfg.upscale) {
+                ID3D11Texture2D* enlarged = UpscaledPicture(picture, pictureSequence);
+                if (enlarged)
+                    submitted = enlarged;
+            }
             VRTextureWithPose_t scene;
             if (stereo) {
-                scene.handle = picture;
+                scene.handle = submitted;
                 scene.eType = ETextureType_TextureType_DirectX;
                 scene.eColorSpace = EColorSpace_ColorSpace_Gamma;
                 scene.mDeviceToAbsoluteTracking = renderPose;
@@ -1026,8 +1070,20 @@ void VrDumpSurface(IDirect3DDevice9* device, IDirect3DSurface9* surface, const c
     system->Release();
 }
 
+bool VrDesktopSource(IDirect3DSurface9** surface, UINT* width, UINT* height, bool* stereo)
+{
+    if (!g.desktopSurface || !g.sharedW || !g.sharedH)
+        return false;
+    *surface = g.desktopSurface;
+    *width = g.sharedW;
+    *height = g.sharedH;
+    *stereo = g.desktopStereo;
+    return true;
+}
+
 void VrOnPresent(IDirect3DDevice9* device)
 {
+    g.desktopSurface = NULL;
     if (!g.active || !g_deviceIsEx)
         return;
     static bool recenterDown = false, dumpDown = false;
@@ -1072,6 +1128,8 @@ void VrOnPresent(IDirect3DDevice9* device)
             VrDumpSurface(device, g.hudSurface[g.hudWriteSlot], "hud");
     }
     bool stereoFrame = g_cfg.stereo && StereoLastFrameWasStereo();
+    g.desktopSurface = g.sharedSurface[slot];
+    g.desktopStereo = stereoFrame;
     // publish: the compositor thread resubmits the latest stereo picture every vsync (with the pose it was rendered for, so the
     // compositor reprojects a 30 fps picture to the headset's rate)
     EnterCriticalSection(&g.texLock);

@@ -31,6 +31,9 @@ bool VrIsActive();
 // The surface this frame's UI pass is rendered into (w x h, A8R8G8B8, cleared to transparent on the first request of a frame; a texture shared
 // with Direct3D 11 like the picture's).  VrOnPresent shows it as the HUD panel.  NULL when VR cannot take it (no session, no Ex device ...).
 IDirect3DSurface9* VrHudTarget(IDirect3DDevice9* device, UINT w, UINT h);
+// The copy of this frame's finished picture that went to the headset (a shared surface of the game's device: read it, do not write it), valid until the next
+// VrOnPresent; `stereo` says whether it is a side-by-side picture of a stereo scene.  False when this frame has no copy (no session, or the copy failed).
+bool VrDesktopSource(IDirect3DSurface9** surface, UINT* width, UINT* height, bool* stereo);
 // Latest head pose from the compositor thread.
 VrPose VrGetPose();
 

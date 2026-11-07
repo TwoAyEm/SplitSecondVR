@@ -549,6 +549,53 @@ a point in head space (1.5 m ahead, centre at tangents -0.34 / -0.30, 0.005 per 
 Colours are measured against the game's own target (60 with `Use60Fps`, else 30), not the headset's refresh rate: the game runs at 60 on a 90 Hz headset on purpose, so BlurVR's refresh-rate colours would show red.
 Not drawn on the virtual screen (flat pictures).  Not yet seen in the headset.
 
+## 7z. Upscale (version 1.2, `[VR] Upscale`, `UpscaleFactor`, `UpscaleSharpness`)
+BlurVR's upscaler (its NOTES section 32), ported as it is: `src/upscale_d3d11.cpp`, **AMD FidelityFX Super Resolution 1.0** (EASU, edge-adaptive upsampling over a 12-tap neighbourhood, then RCAS, robust contrast adaptive sharpening;
+MIT, `LICENSE_fsr.txt`), one eye at a time so that nothing crosses the seam.  The first version of this section was a Catmull-Rom + CAS pass of my own with an automatic size; it was dropped for this one (the user asked for BlurVR's
+upscaler and an explicit factor, no automatic mode).
+* On the **compositor thread's Direct3D 11 device** (the one the shared textures are opened on; the game's device is not touched).  `UpscaledPicture` in `vr_runtime.cpp` is called where the stereo picture is picked up: `VrThread`
+  (the texture handed to `Submit`, followed by a `Flush`) and `OpenXrLoop` (the texture copied into the swapchain, which flushes itself; the layer's size follows the texture).  The same frame again returns the same texture (the loops run at the
+  headset's rate, the game at its own).  Stereo scenes only: the flat virtual screen and the HUD panel are left alone.  One output texture and one middle texture of the output's size (B8G8R8A8), made on the first frame; if anything fails
+  (no `d3dcompiler_47.dll`, texture creation) the log says so and the game's picture goes on as it is.
+* Size: `UpscaleOutputSize`: `UpscaleFactor` (1 to 4, default 1.5) times the game's picture, the width even.  `UpscaleSharpness` 0 to 1 (default 0.75; 0 = no RCAS).  At 3840x2160 and 1.5 that is 5760x3240, about 75 MB per texture:
+  watch `free VA` in the `stats:` lines in a race (a 32-bit game).
+* Why the effect is small at 3840x2160 (the user saw little with the first version too): the Index panel is 1440x1600 per eye and the game's picture 1920x2160 per eye, so the compositor already shrinks it; an upscale in between mostly
+  changes how it is filtered.  It pays when the game renders less than the panel's size (the 2880x1620 entry).
+* Host check `tools/upscale_check.py` (BlurVR's, on WARP): the shaders compile, gradient, seam, step edge, flat picture, same size.
+
+## 7aa. The window on the desktop (version 1.2, `[VR] DesktopView = off | left | right | both`, default `off`)
+Ported from BlurVR (its NOTES section 20): the game's picture goes to the headset, the window is only a mirror - but it is what the keyboard and gamepad belong to, so it has to exist.
+* **The game is windowed now.**  The Steam build asks for exclusive full screen at the saved 3840x2160 (`CreateDevice request: ... windowed 0`; the monitor has that mode).  `DesktopViewAdjustParams` (called from
+  `AdjustPresentParams`, i.e. CreateDevice and every Reset) turns a request of a headset session (`Stereo=1`, shared transport) into `Windowed=TRUE`, swap effect COPY, one back buffer (Present only takes a source rectangle with
+  COPY; not done when the game asks for multisampling).  `H_CreateDevice` now tells `window_spoof` windowed / the intended size after that adjustment.
+* **The window's shape** (`KeepWindow`, every Present): with the headset running and `off`, a small captioned window (1280x720 client, 3/4 of the work area on a small monitor, centred the first time, the user may move it); with
+  `left / right / both` a `WS_POPUP` over the whole monitor.  Before the headset runs (no SteamVR yet, headset off) the window is the borderless one too, so the flat game fits the screen (the game's own 3840x2160 popup would be bigger than
+  a scaled monitor).  `WM_WINDOWPOSCHANGING` of that window is constrained to the same rectangle (`DesktopViewConstrain` in `GameProcHook`), so the game's own `SetWindowPos` after a Reset does not undo it.  `window_spoof.cpp`
+  keeps several wrapped windows now (`WindowSpoofAdopt` wraps the device's focus window; the lie about the client size - the size the game asked for - is also on whenever `DesktopViewManaged()`), so a small window does not make the
+  game Reset to its size.
+* **off** (`desktop_message.cpp`, BlurVR's, nearly verbatim): a picture the size of the window made with GDI once per size (dark gradient, the game's icon - the first `RT_GROUP_ICON` of SplitSecond.exe, an 'S', 32x32 enlarged - "Playing in VR"
+  and a hint line), `UpdateSurface`d into a default-pool surface and `StretchRect`ed into the back buffer's top-left corner, which is Present's source rectangle; the game's Present is skipped except every 500 ms and on a size change.
+* **left / right / both** (`PaintEyes`): this frame's copy for the headset (`VrDesktopSource`: `sharedSurface[slot]`, set in `VrOnPresent`) is `StretchRect`ed (linear) into the corner at the window's own size: `left` / `right` the largest
+  piece around the straight-ahead point that has the monitor's shape, from the eye's tangents (BlurVR's crop), `both` the whole side-by-side picture fitted into the window with black bars.  The picture has no HUD panel (it is separate) and
+  carries the game's cinematic bars.  Flat frames (menus, loading: the headset's virtual screen) are presented whole.  If the driver refuses the rectangle (`Present with a source rectangle failed`) the whole back buffer is presented.
+* **Checked** (this PC, 4K monitor at 200 % scaling, so the process sees 1920x1080): `tools/desktop_message_check.py` (layout, device corner pixel for pixel on a 9 and a 9Ex device, rectangles, release); the game itself with
+  `Headless=1`: `off` = a 1286x749 window with the message (grabbed with PrintWindow), `left` = a borderless 1920x1080 window with the left eye's view of the menu scene (cinematic bars in it), `both` = both eyes with black bars; and a run on the
+  real headset session (SteamVR started by the game): borderless flat window until "session up", then the message window, Upscale and the stereo scene running with no Submit error, free VA 610 MB.  Not yet checked: `right` (same
+  code as `left` with the other eye), what the monitor shows in a race on the 90 Hz headset (frame time with the window in each mode), a monitor of another shape (the crop and the bars are computed from the window's real size).
+* **Input focus (found 2026-11-07, the first headset race with DesktopView: "the car accelerates by itself, the pad does nothing, the camera looks back")**: the game reads its game controller through DirectInput with the
+  cooperative level `EXCLUSIVE | FOREGROUND` (0x5, log line `DirectInput: SetCooperativeLevel(0x5)`; XInput is only imported for rumble) and asks `GetForegroundWindow` itself.  In exclusive full screen its window was always the
+  foreground one; the window of a headset session is not when the player has the headset on (SteamVR, the desktop), so the pad is not acquired, its axes read zero (the end of their range: full throttle, the look-back direction).
+  `window_spoof.cpp` now hooks `GetForegroundWindow` (the game is told its window is the foreground one while the headset runs: `DesktopViewInputWindow`), the exe's `DirectInput8Create` -> `IDirectInput8::CreateDevice` ->
+  `IDirectInputDevice8::SetCooperativeLevel` of every device that is not GUID_SysKeyboard / GUID_SysMouse: `NONEXCLUSIVE | BACKGROUND` (0xA).  The keyboard stays a foreground reader (the message window says "click this window").
+  Checked: the hooks engage in a headset session (log lines above); a real pad was not at hand, so whether the pad answers unfocused is up to the next headset race.
+* **Focus loss and the pointer (same day, from the user's next tests)**: clicking off the window (or SteamVR starting) deactivated it (`WM_NCACTIVATE / WM_ACTIVATE / WM_ACTIVATEAPP false / WM_KILLFOCUS` in the log) and the game answered by
+  minimising itself, after which it was deaf and did not come back.  While the headset runs `GameProcHook` now turns those into "active" (`WM_KILLFOCUS` is swallowed) and `KeepWindow` restores a window that is minimised without a
+  `WM_SYSCOMMAND SC_MINIMIZE` (the minimise button still works).  And the mouse pointer was pinned to the lower right corner: the game calls `SetCursorPos` to the middle of what it thinks its window is (3840x2160, the spoofed size), which
+  is off the screen of a 1920x1080 monitor; `SetCursorPos` is a no-op for it while the headset runs (reproduced: the pointer sat at 1919,1079 whatever a script set; with the hook it moves freely).  Checked by clicking the desktop in a
+  headset session: no minimise, no restore needed.
+* **The ini's resolution (added later, "the ini resolution settings are not honoured")**: the game takes its video mode from `config_ss.cfg`, so `[Render] CustomWidth / CustomHeight` only added a list entry and the saved mode won.  The two keys are now one, `[Render] Resolution=3840x2160` (CustomWidth / CustomHeight are no longer read).  When it is written in the ini (`g_cfg.customExplicit`), `ApplyIniResolution` (window_spoof.cpp, run at the first `InstallWindowSizeSpoof`, before the game opens the file ~10 s later) writes the size into the two dwords `ReadSavedVideoSize` finds, after copying the file once to `config_ss.cfg.splitsecondvr.bak`.  Checked: 2560x1440 in the ini on a 3840x2160 save -> CreateDevice, main render size, HUD textures and the upscale input all 2560x1440.  Starting the exe directly makes Steam relaunch it, so the log of such a run shows the second process (the first did the patch).
+* Side effect: `build.bat` links `-lgdi32` now (the message's GDI calls).
+
 ## 8. What is left
 * **Phase 2 leftovers**: light shafts (shaders exist, never seen in a capture) are not handled; the cascaded shadow maps and the 512x512 reflection pass of races are not per eye.
   Done: bloom (local blurs + shared exposure: fine as it is), vignette and lens flare (7k).

@@ -4,6 +4,7 @@
 #include "config.h"
 #include "core.h"
 #include "d3d_hooks.h"
+#include "desktop_view.h"
 #include "display_modes.h"
 #include "iat_hooks.h"
 #include "probe.h"
@@ -43,9 +44,22 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* d, const RECT* a, c
     StereoOnPresent(d);
     VrOnPresent(d);
     PerfOnPresent(d);
+    // The picture the player sees goes to the headset; the window on the desktop is only a mirror ([VR] DesktopView): a message or an eye's view painted into a corner
+    // of the back buffer that is the only thing Present takes, or, between two updates of the message, no Present at all.
+    RECT mirrorRect = {0, 0, 0, 0};
+    bool mirrorRectUsed = false, skipPresent = false;
+    DesktopViewBeforePresent(d, &mirrorRect, &mirrorRectUsed, &skipPresent);
     LARGE_INTEGER t0, t1, freq;
     QueryPerformanceCounter(&t0);
-    HRESULT hr = ORIG(HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*), VT_Present)(d, a, b, w, r);
+    typedef HRESULT(STDMETHODCALLTYPE * PFN_Present)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+    HRESULT hr = D3D_OK;
+    if (!skipPresent) {
+        hr = ORIG(PFN_Present, VT_Present)(d, mirrorRectUsed ? &mirrorRect : a, b, w, r);
+        if (mirrorRectUsed && FAILED(hr)) { // the driver does not take a source rectangle: the whole back buffer from now on
+            DesktopViewRectFailed();
+            hr = ORIG(PFN_Present, VT_Present)(d, a, b, w, r);
+        }
+    }
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&freq);
     if (g_perfActive)
@@ -64,6 +78,7 @@ static HRESULT STDMETHODCALLTYPE H_Reset(IDirect3DDevice9* d, D3DPRESENT_PARAMET
     StereoReleaseDeviceResources();
     VrReleaseDeviceResources();
     ReleaseTexturePitchState();
+    DesktopViewReleaseResources();
     AdjustPresentParams(pp);
     if (pp) {
         Log("Reset requested: %ux%u windowed %d", pp->BackBufferWidth, pp->BackBufferHeight, (int)pp->Windowed);
@@ -72,9 +87,10 @@ static HRESULT STDMETHODCALLTYPE H_Reset(IDirect3DDevice9* d, D3DPRESENT_PARAMET
             WindowSpoofIntendedSize(pp->BackBufferWidth, pp->BackBufferHeight);
     }
     HRESULT hr = ORIG(HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*), VT_Reset)(d, pp);
-    if (SUCCEEDED(hr))
+    if (SUCCEEDED(hr)) {
         ProbeReset(d, false);
-    else
+        DesktopViewDeviceReady(d);
+    } else
         Log("Reset failed 0x%08x", (unsigned)hr);
     return hr;
 }
