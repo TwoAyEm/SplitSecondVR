@@ -4,6 +4,7 @@
 #include "core.h"
 #include "d3d_hooks.h"
 #include "cull_hook.h"
+#include "fps_counter.h"
 #include "probe.h"
 #include "vr_runtime.h"
 #include <set>
@@ -170,6 +171,7 @@ void StereoReleaseDeviceResources()
         g_fadeBlock->Release();
         g_fadeBlock = NULL;
     }
+    ReleaseFpsCounter();
     g_lbTop = g_lbBottom = 0;
     g_fadeKeep = 1.0;
     if (g_softDummy) {
@@ -1483,6 +1485,9 @@ void StereoOnPresent(IDirect3DDevice9* device)
     if (g_uiActive)
         UiEnd(device, true);
     ApplyLetterbox(device);
+    FpsCounterFrame();
+    if (g_stereoDraws >= kMinStereoDraws) // (a stereo frame: the gauge goes into both eyes of the picture the headset gets)
+        FpsCounterDraw(device);
     CullHookOnPresent(g_mainA, g_mainB);
     if (g_stereoDraws >= kMinStereoDraws) { // (a loading frame in between does not change what the last scene was)
         // The game's cameras differ in their near plane: the menu scenes draw the world with a depth offset of ~0.25 (sky -0.15), races with ~1.0

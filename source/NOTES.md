@@ -534,9 +534,20 @@ publishing, `VrGetEyeInfo`); `VrThread` starts `OpenXrLoop` instead of the OpenV
   A recentre in the runtime (`XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING` for LOCAL) resets `ref` to the identity, since LOCAL moved.  A picture rendered just before an F9 is shown against the new
   reference for a frame or two.  The virtual screen is placed on a head pose like the overlay was (`FacingPanelPose`) and kept as a pose in the game's space; the HUD panel is `(0, HudHeight, -HudDistance)`.
 * **Not done / different**: `HudCurve` (the core spec has no curved quads), the dark scene layer behind the screen (OpenXR is black behind quads), and SteamVR's overlay features for the two panels.
-* **Verified**: builds (Zig), `check_ini_defaults.py` reads `Api` / `OpenXRRuntime`.  Not yet run with a headset: the first headset test must read the `OpenXR:` / `VR:` lines of the log (instance,
+* **Host check** (`tools/openxr_check.py`, ported from BlurVR's): builds `openxr_check.cpp`, a stand-in game that links `openxr_runtime.cpp` and drives it like `OpenXrLoop` (the retry rule of `XrRuntimeInit`, a
+  projection layer + HUD quad + flat-screen quad, pictures re-submitted without a copy, empty frames).  Without arguments it runs the cases that start no runtime (the 32-bit loader reaches a 32-bit runtime with
+  `XR_KHR_D3D11_enable`; a bogus `OpenXRRuntime` json and a missing loader both end cleanly with the reason in the log); `--system` also starts the runtime (launches SteamVR) and runs the frames.
+* **Verified**: builds (Zig), `check_ini_defaults.py` reads `Api` / `OpenXRRuntime`, the three no-runtime cases of `openxr_check.py` pass.  Not yet run with a runtime or a headset (`--system`): the first headset test must read the `OpenXR:` / `VR:` lines of the log (instance,
   swapchain formats, first copy, `VR: session up (OpenXR)`), then check the scene's orientation, the HUD's alpha (the sRGB decode of premultiplied colour may thin the text edges a little), F9, and the screen
   at the intro.
+
+### FPS gauge (version 1.2, `[VR] FpsCounter`, F8)
+`fps_counter.cpp`, ported from BlurVR's (same counting, graph and 5x7 font).  `StereoOnPresent` calls `FpsCounterFrame()` every Present (counts, polls `FpsKey`, a figure every half second and a graph sample every
+quarter second; a gap of 2 s restarts the count) and `FpsCounterDraw()` after `ApplyLetterbox` in stereo frames: the panel is a set of coloured rectangles (`DrawPrimitiveUP`, state saved with a state block and only the
+original entry points used, like `DrawFadeQuad`) drawn straight into both eyes of the side-by-side back buffer, so it is in the picture the headset gets (OpenVR or OpenXR) and not in the HUD panel.  It is locked to the head:
+a point in head space (1.5 m ahead, centre at tangents -0.34 / -0.30, 0.005 per font pixel) goes into each eye through `VrGetEyeInfo`'s tangents and `eyeToHead` (inverse), so each eye sees it from its own place.
+Colours are measured against the game's own target (60 with `Use60Fps`, else 30), not the headset's refresh rate: the game runs at 60 on a 90 Hz headset on purpose, so BlurVR's refresh-rate colours would show red.
+Not drawn on the virtual screen (flat pictures).  Not yet seen in the headset.
 
 ## 8. What is left
 * **Phase 2 leftovers**: light shafts (shaders exist, never seen in a capture) are not handled; the cascaded shadow maps and the 512x512 reflection pass of races are not per eye.

@@ -80,6 +80,7 @@ Stereo itself is cheap: the proxy takes under 1 ms of CPU a frame, the second ey
 | Key | What it does |
 |---|---|
 | **F9** | Recentre (sit comfortably, look straight ahead, press F9) and put the virtual screen in front of you. With `Api=openvr` this is SteamVR's own seated zero pose; with `Api=openxr` it is the mod's own (see [OpenXR](#openxr-optional)). |
+| **F8** | FPS gauge on / off (same as `FpsCounter` in the ini; see [Settings](#settings)) |
 | **Num+ / Num-** | HUD panel 5 % bigger / smaller |
 | **Num0** | Wider culling off / on (needs `CullWiden`), to compare |
 | **Num5** | Save the picture given to the headset as `SplitSecondVR_frame_NN.bmp` (+ `SplitSecondVR_hud_NN.bmp`) |
@@ -138,7 +139,8 @@ The ini that ships has five settings:
 | `Vignette`, `LensFlare` | `1`, `1` | `1` = per eye; `0` turns one off; `Vignette=2` / `LensFlare=0` give the game's mono version |
 | `MotionBlur` | `1` | The game's camera motion blur (drawn at High quality and up): `1` = per eye with `MotionBlurStrength`, head turns excluded (costs 2-3 ms a frame); `0` = replaced by a plain copy. With `Stereo=0` the game draws its own blur |
 | `MotionBlurStrength` | `0.5` | Scale of the per-eye blur (1 = the game's) |
-| `RecenterKey`, `CullToggleKey`, `DumpKey` | `0x78`, `0x60`, `0x65` | Virtual-key codes (hex): F9, Num0, Num5 |
+| `FpsCounter` | `0` | `1` = a small gauge in the headset shows how many frames a second the game presents (in menus and races, not on the virtual screen), with a graph of the last 18 seconds under it. It stays in front of your face, a little to the lower left, and is green at the rate the game aims for (60, or 30 without `Use60Fps`), yellow below it and red far below. The line of the graph has the same colours and is scaled from the lowest to the highest rate of those seconds. **F8** switches it in game |
+| `RecenterKey`, `CullToggleKey`, `DumpKey`, `FpsKey` | `0x78`, `0x60`, `0x65`, `0x77` | Virtual-key codes (hex): F9, Num0, Num5, F8 |
 | `Headless` | `0` | `1` = test mode without a headset (shared texture and frame dump only; used by the test scripts); `Ipd` (0.064) is then the eye separation; `FakeHeadYaw` / `FakeHeadPitch` / `FakeHeadSweep` turn a fake head by degrees / degrees per second |
 
 #### Culling
@@ -226,6 +228,8 @@ Source code: [github.com/TwoAyEm/SplitSecondVR](https://github.com/TwoAyEm/Split
 - New files next to `openvr_api.dll`: `openxr_loader.dll` (the 32-bit OpenXR loader of the Khronos Group) and `LICENSE_openxr.txt`. The loader is only used with `Api=openxr`.
 - `install.bat` says that an OpenXR runtime can be started instead of SteamVR.
 - The OpenXR headers are in `source\third_party\openxr`, the code is in `source\src\openxr_runtime.cpp` (`source\NOTES.md`, section 7y), and `build.bat` needs nothing new.
+- New host check in `source\tools`: `openxr_check.py` tests the loader and the runtime without the game (with `--system` it also starts the runtime and runs frames of test pictures in the headset).
+- **New, off by default: an FPS gauge in the headset** (`[VR] FpsCounter=1`, or **F8** in game), ported from BlurVR: the frame rate the game presents, with a graph of the last 18 seconds, coloured against the rate the game aims for. See [Settings](#settings).
 - The README is now `README.md`.
 
 ### Version 1.1

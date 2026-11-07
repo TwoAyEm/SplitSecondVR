@@ -91,6 +91,8 @@ void LoadConfig()
     g_cfg.eyeLights = ReadIniInt("VR", "EyeLights", 1);
     g_cfg.eyeRays = ReadIniInt("VR", "EyeRays", 1);
     g_cfg.eyeCameraPos = ReadIniInt("VR", "EyeCameraPos", 3);
+    g_cfg.fpsCounter = ReadIniInt("VR", "FpsCounter", 0);
+    g_cfg.fpsKey = ReadIniInt("VR", "FpsKey", 0x77);
     g_cfg.recenterKey = ReadIniInt("VR", "RecenterKey", 0x78);
     g_cfg.dumpKey = ReadIniInt("VR", "DumpKey", 0x65);
 
