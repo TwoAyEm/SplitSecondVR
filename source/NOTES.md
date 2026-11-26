@@ -609,3 +609,19 @@ Ported from BlurVR (its NOTES section 20): the game's picture goes to the headse
 * **Phase 6**: address-space headroom at higher resolution, 4K, performance numbers per scene.
 * Open question: why the exact 4th view row `(0 0 0 1)` makes smoke / mist vanish while `(r3 - r2) / delta` does not (7f); a clean answer would remove `LegacyRemap`.
 * Also open: the card names in the carousel are view dependent when the head moves sideways with `MenuHeadMove=1`.
+
+## 7ab. Power-play meter in the bumper / bonnet view (2026-11-26)
+Num8 captures of a bumper-view race: the meter is not 2D-layer geometry (first attempt, removed: it moved the position / lap panels).  The game renders it into a 512x288 texture (vs 8cb69e07
+sprites into an A8R8G8B8 / D24S8 target) and then draws that as ONE quad, the last scene draw of the frame (2 triangles, DrawPrimitive start 0, no depth test, blend ONE / INVSRCALPHA, vs
+instruction hash d6fb07a2, ps 30f62b15, c33 TransViewProj with world-space vertices; vertex buffer stride 36, float3 position first), into the main picture.
+Measured in view space: the bumper meter is tied to the camera (the head-turned one with CullTurn): centre x = 0.000, z = 1.875 always (x 0.14, z 1.93 in camera shake), y -1.58, legs
+3.506 x 1.44, flat (normal y -0.87).  With Num0 (culling off) it is at y -0.66, 1.405 wide.  The chase view draws the same shaders' quad on the car: z 3.0-4.6, legs 3.71 x 1.75 (also 4.64 x 2.33
+upright), moving with the car.
+Tried and dropped: undoing the widening of the camera extents; undoing the camera's turn to the head (the quad follows the turned camera); standing the quad up inside the 3D scene (the
+detection box z < 3.5 also caught the chase view when the car turned, and its depth did not match the HUD).
+Now (`RunBumperMeter`, stereo.cpp): the quad with those shaders, flat, |z - 1.875| < 0.15 and |x| < 0.4, is drawn once into the HUD texture with its c33 replaced by a matrix that maps its
+corners to the panel's clip space (`BumperMeterHeight` degrees, `BumperMeterScale` x 0.75 x HudDistance wide), before the UI pass draws over it (VrHudTarget clears only on the first request of
+a frame).  The game's render target, depth, viewport and scissor are put back.  Log: "meter quad at ..." whenever the decision changes.  Confirmed by the user in the headset
+(2026-11-26, shipped as 1.2.1 with `BumperMeterHeight=-17`): it also ends the lag between the in-scene meter and the HUD panel.
+Open: the clipping of the road below the viewer in the bumper view (not culling: Num0 does not change it; suspected the game's near plane, z_clip = z_view - delta with delta ~1.0 = a 1 m near
+plane, which cuts the road within a metre of a bumper-height eye when looking down; a smaller delta would also change what the depth-based passes read, so not tried).

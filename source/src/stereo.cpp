@@ -872,6 +872,161 @@ static bool MotionBlurPassThrough(IDirect3DDevice9* device, WORD sampler)
     return done;
 }
 
+// The power-play meter of the bumper / bonnet view.  The game renders it into a texture and then draws that as one quad (instruction hashes of the vertex shader d6fb07a2, pixel
+// shader 30f62b15; world-space vertices, no depth test) tied to the camera, lying flat on the hood at the bottom edge of the picture: below what you look at in the headset.  That
+// draw goes onto the HUD panel instead, so the meter is at the same distance as the rest of the HUD: upright, centred, its centre BumperMeterHeight degrees above (negative: below)
+// the line of sight, BumperMeterScale x 0.75 x HudDistance wide.
+// The chase view draws its meter on the car with the same shaders (3.0 m and more from the camera, drifting with the car): only the quad that sits where the bumper view puts it is
+// taken (flat, 1.875 m ahead, in the middle).  False: not the bumper meter (or no HUD panel), the caller draws it like any other scene draw.
+static bool RunBumperMeter(IDirect3DDevice9* device, const DrawCall& draw, const ShaderInfo* vs, const float* reg, double a, double b, const ProbeSurfaceView& rt0, HRESULT* result)
+{
+    const ShaderInfo* ps = ProbeCurrentPs();
+    if (vs->codeHash != 0xd6fb07a2 || !ps || ps->codeHash != 0x30f62b15 || !g_cfg.hudOverlay || g_stereoDraws < kMinStereoDraws)
+        return false;
+    double w[6][3]; // the quad's corners (two triangles), world space
+    bool haveVerts = false;
+    IDirect3DVertexBuffer9* vb = NULL;
+    UINT vbOffset = 0, vbStride = 0;
+    if (SUCCEEDED(device->GetStreamSource(0, &vb, &vbOffset, &vbStride)) && vb && vbStride >= 12) {
+        D3DVERTEXBUFFER_DESC vd;
+        void* data = NULL;
+        if (SUCCEEDED(vb->GetDesc(&vd)) && vbOffset + 6 * vbStride <= vd.Size && SUCCEEDED(vb->Lock(vbOffset, 6 * vbStride, &data, D3DLOCK_READONLY)) && data) {
+            haveVerts = true;
+            for (int i = 0; i < 6; i++) {
+                const float* f = (const float*)((const char*)data + (size_t)i * vbStride);
+                for (int k = 0; k < 3; k++) {
+                    w[i][k] = f[k];
+                    if (!(fabs(w[i][k]) < 1e6))
+                        haveVerts = false;
+                }
+            }
+            vb->Unlock();
+        }
+    }
+    if (vb)
+        vb->Release();
+    if (!haveVerts)
+        return false;
+
+    // the rectangle's frame: centre, the long leg u, the short leg v, from the first triangle (a right triangle, half of the rectangle)
+    double c[3], e[3][3], len[3];
+    for (int k = 0; k < 3; k++) {
+        double lo = w[0][k], hi = w[0][k];
+        for (int i = 1; i < 6; i++) {
+            lo = w[i][k] < lo ? w[i][k] : lo;
+            hi = w[i][k] > hi ? w[i][k] : hi;
+        }
+        c[k] = 0.5 * (lo + hi);
+        e[0][k] = w[1][k] - w[0][k];
+        e[1][k] = w[2][k] - w[1][k];
+        e[2][k] = w[0][k] - w[2][k];
+    }
+    int hyp = 0; // the longest edge is the diagonal
+    for (int i = 0; i < 3; i++) {
+        len[i] = sqrt(e[i][0] * e[i][0] + e[i][1] * e[i][1] + e[i][2] * e[i][2]);
+        if (len[i] > len[hyp])
+            hyp = i;
+    }
+    int l1 = (hyp + 1) % 3, l2 = (hyp + 2) % 3, lu = len[l1] >= len[l2] ? l1 : l2, lv = lu == l1 ? l2 : l1;
+    double legU = len[lu], legV = len[lv];
+    if (legU < 1e-4 || legV < 1e-4)
+        return false;
+    double u[3], v[3];
+    for (int k = 0; k < 3; k++) {
+        u[k] = e[lu][k] / legU;
+        v[k] = e[lv][k] / legV;
+    }
+    double n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+
+    // the same in view space (x right, y up, z forward): the rows of the draw's matrix without the projection scales
+    auto toView = [&](const double* p, double point, double* out) {
+        const float* r[3] = {reg, reg + 4, reg + 12};
+        const double scale[3] = {1.0 / a, 1.0 / b, 1.0};
+        for (int i = 0; i < 3; i++)
+            out[i] = (r[i][0] * p[0] + r[i][1] * p[1] + r[i][2] * p[2] + r[i][3] * point) * scale[i];
+    };
+    double cv[3], uv[3], vv[3], nv[3];
+    toView(c, 1.0, cv);
+    toView(u, 0.0, uv);
+    toView(v, 0.0, vv);
+    toView(n, 0.0, nv);
+    // 1.875 m ahead and in the middle (+- the camera's shake), lying flat
+    bool bumper = fabs(cv[2] - 1.875) < 0.15 && fabs(cv[0]) < 0.4 && fabs(nv[1]) > 0.7;
+    static int wasBumper = -1;
+    if (wasBumper != (bumper ? 1 : 0)) {
+        wasBumper = bumper ? 1 : 0;
+        static unsigned changes = 0;
+        if (changes++ < 40)
+            Log("stereo: meter quad at %.3f %.3f %.3f (view space), %.3f x %.3f: %s", cv[0], cv[1], cv[2], legU, legV, bumper ? "the bumper view's, drawn on the HUD panel" : "left in the scene");
+    }
+    if (!bumper)
+        return false;
+    IDirect3DSurface9* hud = VrHudTarget(device, rt0.w, rt0.h);
+    if (!hud)
+        return false;
+    if (uv[0] < 0) // the long leg points right on the panel
+        for (int k = 0; k < 3; k++)
+            u[k] = -u[k];
+    if (vv[1] + vv[2] < 0) // the short leg's far end is the top
+        for (int k = 0; k < 3; k++)
+            v[k] = -v[k];
+
+    // The panel is HudWidth wide (16:9 like the picture) and HudHeight above the eyes at HudDistance; the quad is mapped straight to its clip space.
+    double panelW = g_cfg.hudWidth, panelH = panelW * rt0.h / rt0.w;
+    double width = g_cfg.bumperMeterScale * 0.75 * g_cfg.hudDistance; // (the game's own meter is 0.75 of its distance wide)
+    double centreY = g_cfg.hudDistance * tan(g_cfg.bumperMeterHeight * 3.14159265358979 / 180.0) - g_cfg.hudHeight;
+    double sx = 2.0 * width / panelW / legU, sy = 2.0 * (width * legV / legU) / panelH / legV, y0 = centreY / (panelH * 0.5);
+    float m[16] = {0};
+    for (int k = 0; k < 3; k++) {
+        m[k] = (float)(sx * u[k]);
+        m[4 + k] = (float)(sy * v[k]);
+    }
+    m[3] = (float)(-sx * (c[0] * u[0] + c[1] * u[1] + c[2] * u[2]));
+    m[7] = (float)(y0 - sy * (c[0] * v[0] + c[1] * v[1] + c[2] * v[2]));
+    m[11] = 0.5f; // z
+    m[15] = 1.0f; // w
+
+    typedef HRESULT(STDMETHODCALLTYPE * PFN_SetDepth)(IDirect3DDevice9*, IDirect3DSurface9*);
+    auto setRt = ORIG(PFN_SetRenderTarget, VT_SetRenderTarget);
+    auto setDepth = ORIG(PFN_SetDepth, VT_SetDepthStencilSurface);
+    auto setState = ORIG(PFN_SetRenderState, VT_SetRenderState);
+    auto setConst = ORIG(PFN_SetShaderConstantF, VT_SetVertexShaderConstantF);
+    IDirect3DSurface9 *oldRt = NULL, *oldDepth = NULL;
+    D3DVIEWPORT9 viewport;
+    RECT scissor;
+    if (FAILED(ORIG(PFN_GetRenderTarget, VT_GetRenderTarget)(device, 0, &oldRt)) || !oldRt)
+        return false;
+    device->GetDepthStencilSurface(&oldDepth);
+    device->GetViewport(&viewport);
+    device->GetScissorRect(&scissor);
+    float original[16];
+    memcpy(original, reg, sizeof(original));
+    DWORD scissorTest = ProbeGameRenderState(D3DRS_SCISSORTESTENABLE);
+    bool done = false;
+    if (SUCCEEDED(setRt(device, 0, hud))) {
+        setDepth(device, NULL);
+        setState(device, D3DRS_SCISSORTESTENABLE, FALSE);
+        setState(device, D3DRS_SEPARATEALPHABLENDENABLE, TRUE); // alpha: coverage, as for the rest of the panel
+        setState(device, D3DRS_SRCBLENDALPHA, D3DBLEND_ONE);
+        setState(device, D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA);
+        setState(device, D3DRS_BLENDOPALPHA, D3DBLENDOP_ADD);
+        setConst(device, vs->regViewProj, m, 4);
+        *result = draw();
+        done = true;
+        setConst(device, vs->regViewProj, original, 4);
+        setState(device, D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+        setRt(device, 0, oldRt);
+        setDepth(device, oldDepth);
+        device->SetViewport(&viewport); // (setting a render target resets the viewport and the scissor rectangle)
+        ORIG(PFN_SetScissorRect, VT_SetScissorRect)(device, &scissor);
+        setState(device, D3DRS_SCISSORTESTENABLE, scissorTest == 0xFFFFFFFF ? FALSE : scissorTest);
+    }
+    oldRt->Release();
+    if (oldDepth)
+        oldDepth->Release();
+    return done;
+}
+
 HRESULT StereoRunDraw(IDirect3DDevice9* device, const DrawCall& draw)
 {
     if (!StereoEnabled())
@@ -1027,6 +1182,9 @@ HRESULT StereoRunDraw(IDirect3DDevice9* device, const DrawCall& draw)
             g_votesMenu++;
     }
     BuildRemap(a, b, delta);
+    HRESULT meterResult = D3D_OK;
+    if (mainSize && !lowRes && RunBumperMeter(device, draw, vs, reg, a, b, rt0, &meterResult))
+        return meterResult;
 
     auto setConst = ORIG(PFN_SetShaderConstantF, VT_SetVertexShaderConstantF);
     auto setScissor = ORIG(PFN_SetScissorRect, VT_SetScissorRect);

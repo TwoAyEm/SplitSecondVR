@@ -1,4 +1,4 @@
-# SplitSecondVR 1.2
+# SplitSecondVR 1.2.1
 
 **Seated VR for Split/Second (SteamVR / OpenVR, or OpenXR).**
 
@@ -18,6 +18,7 @@ Play Split/Second in a headset, seated, in true stereo 3D: the menus and the rac
   - **Races:** your head turns and leans the in-game camera. The track, the cars and the world behind you are drawn wherever you look (the game's culling follows your head).
 - **Intro movies and loading screens** appear on a virtual screen in front of you.
 - **The game's 2D layer** (menu text, "press Enter", the race HUD) is a sharp panel of its own instead of being drawn across both eyes.
+- **Bumper / bonnet view:** the power-play meter is shown on that panel, where you can see it (`BumperMeterHeight` / `BumperMeterScale`).
 - **Cinematic bars and fades** (race intro, pause menu, tutorials) are bars and dimming locked to your head.
 - **60 fps:** the game runs at 60 fps instead of its own 30, with the engine still doing its original 60 simulation steps a second, so physics, timers and scripted events behave as at 30 fps. The VR runtime reprojects that to the headset's rate.
 - **The window on the desktop** is a small "Playing in VR" window by default (so the game does not draw a second picture for the monitor), or, if you prefer, one eye or both eyes in a borderless window over the monitor: `DesktopView`. See [Settings](#settings).
@@ -49,6 +50,7 @@ To go back to the plain game at any time: run `SplitSecondVR\uninstall.bat`.
 | Title, main menu, season / free race screens | Stereo 3D scene. Head rotation moves the view (rotation only: it stays where the game's camera is). The viewer is moved back by `MenuPullBack` (3 m) and up by `MenuLift` (0.4 m). |
 | Races | Stereo 3D scene. You also lean. `RacePullBack` (0 m) moves the viewer back. |
 | Menu text, "press Enter", race HUD | A panel in front of you (`HudWidth` / `HudDistance` / `HudHeight` / `HudCurve`, metres). **Num+ / Num-** make it 5 % bigger / smaller while playing and the log tells the `HudWidth` to keep; `HudOverlay=0` draws it into the picture instead. |
+| Power-play meter, bumper / bonnet view | On the HUD panel, `BumperMeterHeight` degrees below or above your line of sight. In the chase view it stays on the car. |
 | Cinematic bars, fades, pause menu | Bars and dimming locked to your head, sliding in and out as the game's do; the HUD panel follows your head while they are up. |
 | Intro movies, loading screens | The virtual screen (`ScreenWidth` / `ScreenDistance` / `ScreenHeight`). |
 
@@ -134,6 +136,7 @@ The ini that ships has six settings:
 | `ScreenWidth`, `ScreenDistance`, `ScreenHeight` | `3.6`, `3.0`, `0.0` | The virtual screen for flat pictures (metres: width, distance, height relative to the eyes) |
 | `HudOverlay` | `1` | The game's 2D layer is a panel of its own; `0` = drawn into the picture |
 | `HudWidth`, `HudDistance`, `HudHeight` | `8.64`, `6.0`, `0.0` | The HUD panel (metres) |
+| `BumperMeterHeight`, `BumperMeterScale` | `-17`, `1.0` | Bumper / bonnet view only: the power-play meter, which the game lays flat at the bottom edge of its picture (below what you look at in the headset), is shown upright on the HUD panel instead, so it is as far away as the rest of the HUD. `BumperMeterHeight` is the elevation of its centre in degrees (negative = below the line of sight; closer to 0 brings it up), `BumperMeterScale` its width relative to the game's (0.75 of `HudDistance`). It is cut off where it leaves the panel (`HudWidth`). The chase view's meter stays on the car. With `HudOverlay=0` the meter is left where the game draws it |
 | `HudCurve` | `0` | Curvature 0..1. Only works with `Api=openvr` |
 | `HudLock` | `2` | `2` = the HUD panel follows your head while the game's bars are up (cinematics, pause menu, tutorials) or the race camera follows your head, `1` = always, `0` = never |
 | `MenuPullBack`, `MenuLift` | `3`, `0.4` | How far the viewer is moved back / up in menus (metres) |
@@ -238,6 +241,11 @@ Source code: [github.com/TwoAyEm/SplitSecondVR](https://github.com/TwoAyEm/Split
 - **Bug reports** should include `SplitSecondVR.log`: set `Log=1` under `[General]`, reproduce the problem, close the game, and send `SplitSecondVR\SplitSecondVR.log`.
 
 ## What is new
+
+### Version 1.2.1
+
+- **The power-play meter in the bumper / bonnet view** was below what you can see in the headset. It is now shown on the HUD panel, as far away as the rest of the HUD and in step with it. The chase view keeps the meter on the car.
+- **New: `[VR] BumperMeterHeight`** (`-17`, degrees) and **`BumperMeterScale`** (`1.0`) move and size it; both are in the shipped ini.
 
 ### Version 1.2
 

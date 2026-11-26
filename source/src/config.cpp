@@ -138,6 +138,16 @@ void LoadConfig()
     g_cfg.eyeLights = ReadIniInt("VR", "EyeLights", 1);
     g_cfg.eyeRays = ReadIniInt("VR", "EyeRays", 1);
     g_cfg.eyeCameraPos = ReadIniInt("VR", "EyeCameraPos", 3);
+    g_cfg.bumperMeterHeight = ReadIniDouble("VR", "BumperMeterHeight", -17.0);
+    g_cfg.bumperMeterScale = ReadIniDouble("VR", "BumperMeterScale", 1.0);
+    if (g_cfg.bumperMeterScale < 0.1)
+        g_cfg.bumperMeterScale = 0.1;
+    if (g_cfg.bumperMeterScale > 5.0)
+        g_cfg.bumperMeterScale = 5.0;
+    if (g_cfg.bumperMeterHeight < -60.0)
+        g_cfg.bumperMeterHeight = -60.0;
+    if (g_cfg.bumperMeterHeight > 30.0)
+        g_cfg.bumperMeterHeight = 30.0;
     g_cfg.fpsCounter = ReadIniInt("VR", "FpsCounter", 0);
     g_cfg.fpsKey = ReadIniInt("VR", "FpsKey", 0x77);
     g_cfg.recenterKey = ReadIniInt("VR", "RecenterKey", 0x78);

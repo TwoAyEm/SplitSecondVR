@@ -49,6 +49,8 @@ struct Config {
     int eyeLights = 1;                               // the deferred local lights (light volumes + position lookup from depth) are drawn per eye with the eye's own matrices
     int eyeRays = 1;                                 // the full-screen passes that find positions / view directions from depth with the game camera's corner rays get each eye's own rays
     int eyeCameraPos = 3;                            // bit 0: every duplicated draw gets each eye's world position as WorldCameraPos; bit 1: the floor reflection gets the eye's reflected position too
+    double bumperMeterHeight = -17.0;                // bumper / bonnet view: the power-play meter goes onto the HUD panel, its centre at this elevation (degrees, negative = below the line of sight)
+    double bumperMeterScale = 1.0;                   // ... this many times as wide as the game makes it (0.75 of HudDistance)
     int fpsCounter = 0;                              // 1 = a small frame rate gauge (the figure and a graph, locked to your head) is painted into both eyes of the stereo frames (fps_counter.cpp)
     int fpsKey = 0x77;                               // F8: gauge on / off while playing
     int recenterKey = 0x78;                          // F9: recenter (SteamVR's seated zero pose) and put the screen in front of you
