@@ -121,16 +121,6 @@ void LoadConfig()
     g_cfg.menuLift = ReadIniDouble("VR", "MenuLift", 0.4);
     g_cfg.racePullBack = ReadIniDouble("VR", "RacePullBack", 0.0);
     g_cfg.sceneKind = ReadIniInt("VR", "SceneKind", 0);
-    g_cfg.cullWiden = stereo ? ReadIniInt("VR", "CullWiden", 2) : 0;
-    g_cfg.cullMargin = ReadIniDouble("VR", "CullMargin", 0.3);
-    g_cfg.cullToggleKey = ReadIniInt("VR", "CullToggleKey", 0x60);
-    g_cfg.cullWidenExtra = ReadIniInt("VR", "CullWidenExtra", 1);
-    g_cfg.cullPredict = ReadIniDouble("VR", "CullPredict", 1.0);
-    g_cfg.cullTurnNode = ReadIniInt("VR", "CullTurnNode", 2);
-    g_cfg.cullTurnExtra = ReadIniInt("VR", "CullTurnExtra", 1);
-    g_cfg.cullTurn = ReadIniInt("VR", "CullTurn", 1);
-    g_cfg.cullHeadAware = ReadIniInt("VR", "CullHeadAware", 1);
-    g_cfg.cullMarginDeg = ReadIniDouble("VR", "CullMarginDeg", 12.0);
     g_cfg.motionBlur = ReadIniInt("VR", "MotionBlur", 1);
     g_cfg.motionBlurStrength = ReadIniDouble("VR", "MotionBlurStrength", 0.5);
     g_cfg.vignette = ReadIniInt("VR", "Vignette", 1);
@@ -164,4 +154,5 @@ void LoadConfig()
     g_cfg.startHeight = ReadIniInt("Render", "StartHeight", 0);
     g_cfg.fitDesktopWindow = ReadIniInt("Render", "FitDesktopWindow", 0);
     g_cfg.sharedTransport = stereo; // the game gets a Direct3D 9Ex device so its picture can be shared with the VR runtime: needed exactly when Stereo is on
+    g_cfg.cullWiden = stereo ? 2 : 0;
 }

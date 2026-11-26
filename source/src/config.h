@@ -31,17 +31,6 @@ struct Config {
     double menuPullBack = 3.0, menuLift = 0.4;       // menu scenes: the viewer is moved back along the game camera's view axis / up by this many metres
     double racePullBack = 0.0;                       // races: the viewer is moved back along the game camera's view axis by this many metres
     int sceneKind = 0;                               // 0 = tell menus from races automatically, 1 = always a menu, 2 = always a race
-    int cullWiden = 2;                               // widen the game camera's culling frustum to the headset's field of view (cull_hook.cpp): 2 = races only, 1 = everywhere, 0 = off; forced off without Stereo
-    double cullMargin = 0.3;                         // ... plus this much (tangent of the angle) on every side, for head turns between two frames
-    int cullToggleKey = 0x60;                        // Num0: switch the wider culling off / on while playing (to compare)
-    int cullWidenExtra = 1;                          // the widening also reaches the other camera objects (the ones the draws and the culling use)
-    double cullPredict = 1.0;                        // the camera turn looks this many frames ahead along the head's last turn (the game builds its camera ~15 ms after the pose is taken and shows it ~40 ms later)
-    int cullTurnNode = 2;                            // the head turn goes into the game's own camera object (the one its camera controller fills), before the copies the scene is built from are made
-    int cullTurnExtra = 1;                           // the camera turn also reaches the other camera objects that hold the main camera's view (the draws read those; found by a memory scan at a race's start)
-    int cullTurn = 1;                                // races: the game's camera is turned to the head's orientation (its view matrix, at BuildProjection), so its culling, cascades and
-                                                     // draws cover what the headset sees in every direction, also behind you; the eye matrices then only add the small difference to the pose
-    int cullHeadAware = 1;                           // the widened frustum follows the head: it is fitted around where the headset looks now (0 = as wide as the headset's field of view plus CullMargin, around the game camera's axis)
-    double cullMarginDeg = 12.0;                     // head-aware fit: plus this many degrees on every side (the head moves between two frames)
     int motionBlur = 1;                              // 0 = the game's camera motion blur (drawn at High quality and up) is replaced by a plain copy, 1 (default) = drawn per eye (the game's own, with one camera for both eyes, is wrong in both; Stereo=0 leaves it alone)
     double motionBlurStrength = 0.5;                 // MotionBlur=1: scale of the per-eye blur (1 = the game's)
     int vignette = 1;                                // the colour grading pass's vignette: 1 = per eye (centred in each eye), 0 = none, 2 = as the game draws it (centred on the seam)
@@ -63,8 +52,18 @@ struct Config {
     int startWidth = 0, startHeight = 0;
     int fitDesktopWindow = 0; // 1 = never make the game's window bigger than its monitor's work area
     int sharedTransport = 0;  // the game gets a Direct3D 9Ex device (managed pool becomes default pool); follows Stereo, no ini key
+    int cullWiden = 0;        // wider culling (cull_hook.cpp): 2 = in races only, 0 = off; follows Stereo, no ini key
 
     // Fixed values (no ini key): what the earlier settings were left at
+    // the culling and the camera that follows the head (cull_hook.cpp)
+    static constexpr double cullMargin = 0.3;        // the widened frustum: as wide as the headset's field of view plus this much (tangent of the angle) on every side
+    static constexpr int cullHeadAware = 1;          // ... fitted around where the headset looks now
+    static constexpr double cullMarginDeg = 12.0;    // ... plus this many degrees on every side (the head moves between two frames)
+    static constexpr int cullWidenExtra = 1;         // the widening also reaches the other camera objects (the ones the draws and the culling use)
+    static constexpr int cullTurn = 1;               // races: the game's camera is turned to the head's orientation, so it culls and draws what you look at, also behind you
+    static constexpr int cullTurnNode = 2;           // the turn goes into the camera state the game's systems read (1 = into the camera object made from it)
+    static constexpr int cullTurnExtra = 1;          // the turn also reaches other camera objects holding the main camera's view (found by a memory scan), when the state is not hooked
+    static constexpr double cullPredict = 1.0;       // the camera turn looks this many frames ahead along the head's last turn
     static constexpr int deviceHooks = 1;        // patch the IDirect3DDevice9 vtable
     static constexpr int fileHooks = 1;          // patch kernel32 CreateFile and binkw32 BinkOpen imports (file and movie log)
     static constexpr int windowHooks = 1;        // patch user32 window imports

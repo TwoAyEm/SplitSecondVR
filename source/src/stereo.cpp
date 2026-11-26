@@ -251,7 +251,7 @@ static bool ProjectionFromRegisters(const float* reg, double* a, double* b, doub
     for (int k = 0; k < 3; k++)
         if (fabs(((double)r3[k] - r2[k]) / n3) > 2e-3)
             return false;
-    *delta = (double)r3[3] - r2[3]; // z_clip = z_view - delta (the world is drawn with delta 1, other parts of the scene with their own near plane, backdrops with 0)
+    *delta = (double)r3[3] - r2[3]; // z_clip = z_view - delta (the world is drawn with delta 1 - in races 0.2, see cull_hook.cpp -, other parts of the scene with their own near plane, backdrops with 0)
     if (fabs(*delta) > 100.0)
         return false;
     double n0 = sqrt((double)r0[0] * r0[0] + (double)r0[1] * r0[1] + (double)r0[2] * r0[2]);
@@ -877,7 +877,7 @@ static bool MotionBlurPassThrough(IDirect3DDevice9* device, WORD sampler)
 // draw goes onto the HUD panel instead, so the meter is at the same distance as the rest of the HUD: upright, centred, its centre BumperMeterHeight degrees above (negative: below)
 // the line of sight, BumperMeterScale x 0.75 x HudDistance wide.
 // The chase view draws its meter on the car with the same shaders (3.0 m and more from the camera, drifting with the car): only the quad that sits where the bumper view puts it is
-// taken (flat, 1.875 m ahead, in the middle).  False: not the bumper meter (or no HUD panel), the caller draws it like any other scene draw.
+// taken (1.875 near planes ahead, in the middle).  False: not the bumper meter (or no HUD panel), the caller draws it like any other scene draw.
 static bool RunBumperMeter(IDirect3DDevice9* device, const DrawCall& draw, const ShaderInfo* vs, const float* reg, double a, double b, const ProbeSurfaceView& rt0, HRESULT* result)
 {
     const ShaderInfo* ps = ProbeCurrentPs();
@@ -950,8 +950,11 @@ static bool RunBumperMeter(IDirect3DDevice9* device, const DrawCall& draw, const
     toView(u, 0.0, uv);
     toView(v, 0.0, vv);
     toView(n, 0.0, nv);
-    // 1.875 m ahead and in the middle (+- the camera's shake), lying flat
-    bool bumper = fabs(cv[2] - 1.875) < 0.15 && fabs(cv[0]) < 0.4 && fabs(nv[1]) > 0.7;
+    // In the middle and 1.875 near planes ahead (+- the camera's shake): the game places the quad that far out.  With the mod's near plane it comes much closer and stands more upright
+    // (measured: z 1.875 at 1 m, 0.375 at 0.2 m), so its tilt is no test.  The chase view's quads are 3 m and more away.
+    const double replaced = CullNearReplaced();
+    auto at = [&](double nearPlane) { return fabs(cv[2] - 1.875 * nearPlane) < (0.15 * nearPlane > 0.08 ? 0.15 * nearPlane : 0.08); };
+    bool bumper = (at(1.0) || (replaced > 0 && at(replaced))) && fabs(cv[0]) < 0.4;
     static int wasBumper = -1;
     if (wasBumper != (bumper ? 1 : 0)) {
         wasBumper = bumper ? 1 : 0;
@@ -975,7 +978,8 @@ static bool RunBumperMeter(IDirect3DDevice9* device, const DrawCall& draw, const
     double panelW = g_cfg.hudWidth, panelH = panelW * rt0.h / rt0.w;
     double width = g_cfg.bumperMeterScale * 0.75 * g_cfg.hudDistance; // (the game's own meter is 0.75 of its distance wide)
     double centreY = g_cfg.hudDistance * tan(g_cfg.bumperMeterHeight * 3.14159265358979 / 180.0) - g_cfg.hudHeight;
-    double sx = 2.0 * width / panelW / legU, sy = 2.0 * (width * legV / legU) / panelH / legV, y0 = centreY / (panelH * 0.5);
+    double height = width * 1.44 / 3.506; // (the quad's shape with the game's own near plane; the mod's near plane squashes the one in the scene)
+    double sx = 2.0 * width / panelW / legU, sy = 2.0 * height / panelH / legV, y0 = centreY / (panelH * 0.5);
     float m[16] = {0};
     for (int k = 0; k < 3; k++) {
         m[k] = (float)(sx * u[k]);
@@ -1174,9 +1178,23 @@ HRESULT StereoRunDraw(IDirect3DDevice9* device, const DrawCall& draw)
     if (fabs(b / a - (double)g_mainW / g_mainH) > 0.10 * ((double)g_mainW / g_mainH))
         g_st.aspect++;
     if (!lowRes && !flareSrc) {
-        if (delta >= 0.5)
+        const double replaced = CullNearReplaced(); // (the race camera's draws have the mod's near plane, not 1 m: see cull_hook.cpp)
+        const bool raceDraw = delta >= 0.5 || (replaced > 0 && delta > 0.6 * replaced && delta < 1.4 * replaced);
+        if (replaced > 0) { // say once whether the draws' projection took the near plane over
+            static unsigned follow = 0, stay = 0;
+            static bool told = false;
+            if (delta > 0.6 * replaced && delta < 1.4 * replaced)
+                follow++;
+            else if (delta > 0.85)
+                stay++;
+            if (!told && follow + stay >= 20000) {
+                told = true;
+                Log("stereo: near plane %.3f: %u scene draws with it, %u still with the game's 1 m", replaced, follow, stay);
+            }
+        }
+        if (raceDraw)
             g_lastMainDelta = delta;
-        if (delta >= 0.5)
+        if (raceDraw)
             g_votesRace++;
         else if (delta > 0)
             g_votesMenu++;

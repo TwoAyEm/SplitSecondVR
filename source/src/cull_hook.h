@@ -22,3 +22,6 @@ bool CullTurnRotation(double r[3][3]);
 
 // The game's camera followed the head in the last frame (the 2D layer then was computed for the turned camera: the HUD panel locks to the head, see [VR] HudLock).
 bool CullTurnActive();
+
+// A race camera was built or copied during this frame with the mod's near plane (0.2 m) in place of the game's 1 m: that value; else 0.  (The stereo code tells races by the near plane of their draws.)
+double CullNearReplaced();

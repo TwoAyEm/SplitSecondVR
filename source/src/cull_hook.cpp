@@ -50,6 +50,38 @@ bool g_stateHooked = false;
 uintptr_t g_sceneCam = 0;  // the camera object the main camera is copied from (found by watching the copies), and the one that is copied into it: the game's own
 bool g_nodeHooked = false;
 
+// The near plane of the race cameras.  The game's is 1 m (planes at +0x50 / +0x54 of a camera object: near, far), which cuts the road away under a low (bumper) camera when you look
+// down.  kRaceNear is written there instead, into every race camera before its projection is built and before it is copied: the draws' projection comes from a temporary camera on
+// the game's stack (built first in a frame, far 12000), the lighting's depth constants from the camera that is copied into the main one, and the main camera has a far plane of 2000
+// when it is built; all of them have to agree.  Only race cameras: near 1 m (or what was written before) and a far plane from 2 km (the menu and 2D cameras: 60 to 1000 m).
+const uintptr_t kPlanesOffset = 0x50;
+const float kGameNear = 1.0f, kRaceNear = 0.2f;
+float g_wantNear = 0;      // what a race camera should hold now (0 = not decided yet; the game's own when there is no stereo)
+float g_writtenNear = 0;   // the last value written into a camera (to recognise it again, also to put the game's back)
+volatile float g_nearSeen = 0; // a race camera had this replaced near plane during this frame (0 = the game's)
+
+void SetNear(uintptr_t camera)
+{
+    float planes[2];
+    if (g_wantNear <= 0 || !DrReadMemory(camera + kPlanesOffset, planes, sizeof(planes)) || !(planes[1] >= 1999.0f && planes[1] < 100000.0f))
+        return;
+    bool ours = g_writtenNear > 0 && fabsf(planes[0] - g_writtenNear) < 1e-5f;
+    if (!ours && !(fabsf(planes[0] - kGameNear) < 0.05f))
+        return;
+    if (fabsf(planes[0] - g_wantNear) > 1e-5f) {
+        if (!DrWriteMemory(camera + kPlanesOffset, &g_wantNear, sizeof(float)))
+            return;
+        if (g_wantNear != kGameNear)
+            g_writtenNear = g_wantNear;
+    }
+    if (g_wantNear != kGameNear) {
+        g_nearSeen = g_wantNear;
+        static LONG logs = 0;
+        if (InterlockedIncrement(&logs) <= 4)
+            Log("cull hook: camera %p (far %.0f): near plane %.3f m instead of %.3f", (void*)camera, planes[1], g_wantNear, kGameNear);
+    }
+}
+
 bool Near(double v, double target, double relative)
 {
     return fabs(v - target) <= relative * fabs(target) + 1e-9;
@@ -148,6 +180,7 @@ void OnBuild(CONTEXT* c, int slot)
     float extent[2];
     if (!DrReadMemory(camera, extent, sizeof(extent)))
         return;
+    SetNear(camera);
     bool isMain = camera == g_main;
     if (isMain && DrReadMemory(camera + kViewOffset, g_entryView, sizeof(g_entryView)))
         g_entryValid = true;
@@ -367,7 +400,7 @@ void OnStateCopy(CONTEXT* c, int slot)
             InterlockedIncrement(&g_okMain);
             static LONG logs = 0;
             if (InterlockedIncrement(&logs) == 1)
-                Log("cull hook: the game's camera state at %p is turned to the head (CullTurnNode=2)", (void*)(g_playerState + 0x440));
+                Log("cull hook: the game's camera state at %p is turned to the head", (void*)(g_playerState + 0x440));
         }
     }
 }
@@ -417,8 +450,11 @@ void OnCameraCopy(CONTEXT* c, int slot)
         return;
     if (dest == g_main) { // R = S
         g_sceneCam = src;
+        SetNear(src);
         return;
     }
+    if (dest == g_sceneCam)
+        SetNear(src);
     if (dest == g_sceneCam && g_cfg.cullTurnNode == 2 && g_wantW > 0) { // (state mode: the turn is already in; the extents of the camera the scene is made from are widened here)
         float e[2];
         if (DrReadMemory(src, e, sizeof(e)) && e[0] > 0.1f && e[1] > 0.1f) {
@@ -457,6 +493,8 @@ void CullHookOnPresent(double drawA, double drawB)
     if (g_turnDrawOn)
         memcpy(g_turnDraw, g_turnUsed, sizeof(g_turnDraw));
     InterlockedExchange(&g_turnApplied, 0);
+    g_nearSeen = 0;
+    g_wantNear = StereoEnabled() ? kRaceNear : kGameNear;
     if (!StereoEnabled()) { // (flat frames, or no headset: the game's own camera stays as it is)
         g_wantW = g_wantH = 0;
         g_turnWanted = false;
@@ -480,18 +518,11 @@ void CullHookOnPresent(double drawA, double drawB)
         tanH = heldH;
         tanV = heldV;
     }
-    static bool enabled = true, down = false;
-    bool key = g_cfg.cullToggleKey && (GetAsyncKeyState(g_cfg.cullToggleKey) & 0x8000) != 0;
-    if (key && !down) {
-        enabled = !enabled;
-        Log("cull hook: wider culling is %s now (%s)", enabled ? "ON" : "OFF", enabled ? "the game's camera frustum is widened to the headset's" : "the game culls with its own camera");
-    }
-    down = key;
-    bool wanted = enabled && (g_cfg.cullWiden != 2 || StereoIsRace()); // 2 = races only (the menus' debris is culled by the game's own frustum, which the title needs)
+    bool wanted = g_cfg.cullWiden != 2 || StereoIsRace(); // 2 = races only (the menus' debris is culled by the game's own frustum, which the title needs)
     {
         // CullTurn: in races the camera itself is turned to the head's orientation (from the next build on), so the frustum only has to cover the headset's own field of view around it
         VrPose pose = VrGetPose();
-        bool turn = enabled && g_cfg.cullTurn && StereoIsRace() && pose.valid;
+        bool turn = g_cfg.cullTurn && StereoIsRace() && pose.valid;
         if (turn && g_cfg.cullTurnExtra && g_extraNeedScan && !(g_cfg.cullTurnNode && g_nodeHooked)) { // (a few frames without the turn, then one scan: the other camera objects still hold the game's own view)
             turn = false;
             if (g_entryValid && ++g_extraHold >= 3) {
@@ -653,4 +684,9 @@ bool CullTurnRotation(double r[3][3])
 bool CullTurnActive()
 {
     return g_turnDrawOn;
+}
+
+double CullNearReplaced()
+{
+    return g_nearSeen;
 }

@@ -623,5 +623,26 @@ Now (`RunBumperMeter`, stereo.cpp): the quad with those shaders, flat, |z - 1.87
 corners to the panel's clip space (`BumperMeterHeight` degrees, `BumperMeterScale` x 0.75 x HudDistance wide), before the UI pass draws over it (VrHudTarget clears only on the first request of
 a frame).  The game's render target, depth, viewport and scissor are put back.  Log: "meter quad at ..." whenever the decision changes.  Confirmed by the user in the headset
 (2026-11-26, shipped as 1.2.1 with `BumperMeterHeight=-17`): it also ends the lag between the in-scene meter and the HUD panel.
-Open: the clipping of the road below the viewer in the bumper view (not culling: Num0 does not change it; suspected the game's near plane, z_clip = z_view - delta with delta ~1.0 = a 1 m near
-plane, which cuts the road within a metre of a bumper-height eye when looking down; a smaller delta would also change what the depth-based passes read, so not tried).
+
+## 7ac. The race camera's near plane (2026-11-26, confirmed in the headset; part of 1.2.1)
+The road below the viewer is cut away in the bumper view (a straight edge; Num0 / culling make no difference): the race camera's near plane is 1 m (the draws' z_clip = z_view - 1, c = 1.0001),
+more than the height of a bumper-view eye above the road.
+How a race frame builds its cameras (a trace of the builds, copies and a memory scan for the draws' projection): BuildProjection of a temporary camera on the stack (planes 1 / 12000, the
+game's own extents: this is the projection the draws get), copy G0 -> S (planes 1 / 12000), copy S -> R (main), BuildProjection of R (planes 1 / **2000**, the widened extents).  The first attempt
+wrote the near plane only where far > 2000 and for the main camera at its build: it reached S / G0, so only the lighting's depth constants changed (`sslighting_constants1` = (-1/(near*c),
+1/near) read (-4.9999, 5)) while every scene draw kept near 1: no visible difference and a wrong depth for the lights.
+Now `SetNear` (cull_hook.cpp) writes `kRaceNear` (0.2, fixed: no ini key) into every camera with near 1 and far 2000 .. 100000, at every BuildProjection (before it reads the planes) and before the camera
+copies.  stereo.cpp counts draws with delta near that value as race draws (`CullNearReplaced`), else races would be taken for menus, and logs once how many scene draws follow.
+Headset (2026-11-26): the clipping is gone, and the bumper meter vanished: the game places its quad 1.875 near planes ahead (log: z 0.375 at 0.2 m, legs 3.506 x 0.935 instead of 1.44), and the
+flatness test of `RunBumperMeter` rejected it.  The test is now the distance (1.875 x near) and the middle only, and the panel keeps the shape 3.506 x 1.44.  The scene draws follow
+(log: "20000 scene draws with it, 0 still with the game's 1 m").
+Confirmed by the user in the headset: clipping gone, bumper meter on the HUD panel.  Possible side effects if reported: z-fighting far away (depth precision is 5x lower at 0.2), parts of the own car in the bumper view, fog / soft particles / lights, the bumper meter (its detection accepts 1.875 m or
+1.875 x 0.2).
+The live comparison keys are gone (the user is happy with the settings): Num. (0.2 / 1 m) and Num0 (wider culling off / on, with `CullToggleKey`).  Where older sections say "Num0 toggles
+it", compare with `CullWiden=0` instead.
+The `[VR] NearPlane` key tried during the work is gone too: 0.2 is the value the user confirmed.
+
+## 7ad. The culling settings are fixed (2026-11-26)
+All `Cull*` ini keys are gone; the values the user played with (the defaults) are `static constexpr` members in config.h, and `cullWiden` follows Stereo like `sharedTransport`.  Older sections
+that name `CullWiden`, `CullTurn`, `CullTurnNode`, `CullPredict`, `CullToggleKey`, ... describe how these were chosen: to compare now, change the constant and build.
+

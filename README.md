@@ -19,6 +19,7 @@ Play Split/Second in a headset, seated, in true stereo 3D: the menus and the rac
 - **Intro movies and loading screens** appear on a virtual screen in front of you.
 - **The game's 2D layer** (menu text, "press Enter", the race HUD) is a sharp panel of its own instead of being drawn across both eyes.
 - **Bumper / bonnet view:** the power-play meter is shown on that panel, where you can see it (`BumperMeterHeight` / `BumperMeterScale`).
+- **Looking down in races:** the road stays under you, also from the low bumper view.
 - **Cinematic bars and fades** (race intro, pause menu, tutorials) are bars and dimming locked to your head.
 - **60 fps:** the game runs at 60 fps instead of its own 30, with the engine still doing its original 60 simulation steps a second, so physics, timers and scripted events behave as at 30 fps. The VR runtime reprojects that to the headset's rate.
 - **The window on the desktop** is a small "Playing in VR" window by default (so the game does not draw a second picture for the monitor), or, if you prefer, one eye or both eyes in a borderless window over the monitor: `DesktopView`. See [Settings](#settings).
@@ -87,13 +88,12 @@ Stereo itself is cheap: the proxy takes under 1 ms of CPU a frame, the second ey
 | **F9** | Recentre (sit comfortably, look straight ahead, press F9) and put the virtual screen in front of you. With `Api=openvr` this is SteamVR's own seated zero pose; with `Api=openxr` it is the mod's own (see [OpenXR](#openxr-optional)). |
 | **F8** | FPS gauge on / off (same as `FpsCounter` in the ini; see [Settings](#settings)) |
 | **Num+ / Num-** | HUD panel 5 % bigger / smaller |
-| **Num0** | Wider culling off / on (needs `CullWiden`), to compare |
 | **Num5** | Save the picture given to the headset as `SplitSecondVR_frame_NN.bmp` (+ `SplitSecondVR_hud_NN.bmp`) |
 | **Num6** | Save the G-buffer / HDR / floor-reflection targets (for bug reports) |
 | **Num7** | Timing probe (needs `Log=1`): once a second in a race the log gets the GPU time per rendering phase and per shader, and the CPU time of the proxy and of the real draw calls; Num7 again switches it off |
 | **Num8 / Num9** | Probe captures (pass list and draw commands of two frames; shader summary) |
 
-The keys are virtual-key codes in the ini (`RecenterKey`, `CullToggleKey`, `DumpKey`).
+The keys are virtual-key codes in the ini (`RecenterKey`, `DumpKey`, `FpsKey`).
 
 ## Settings
 
@@ -107,7 +107,7 @@ The mod has three states:
 | `1` | `1` | **VR.** |
 | `1` | `0` | **Flat.** No VR session, no stereo, no wider culling; only `Use60Fps` still does something. |
 
-The ini that ships has six settings:
+The ini that ships has these settings:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -116,6 +116,7 @@ The ini that ships has six settings:
 | `[VR] MotionBlur` | `1` | The game's camera motion blur (only drawn at High quality and up): `1` = drawn per eye with head turns left out (costs 2-3 ms a frame), `0` = off. The built-in default is 1 (on); the shipped ini shows `0` so the option is visible - edit the value or delete the line to turn the blur on |
 | `[VR] Api` | `openvr` | How the headset is reached: `openvr` = SteamVR's OpenVR, `openxr` = the system's active OpenXR runtime (see [OpenXR](#openxr-optional): it needs a runtime with a 32-bit build). If OpenXR cannot start, the game stays flat and the log says why |
 | `[VR] DesktopView` | `off` | What the window on the desktop shows while the headset runs: `off` = a small window saying "Playing in VR", `left` / `right` / `both` = that eye / both eyes in a borderless window over the monitor (see below) |
+| `[VR] BumperMeterHeight`, `BumperMeterScale` | `-17`, `1.0` | Where and how big the power-play meter is in the bumper / bonnet view (see below) |
 | `[Render] Use60Fps` | `1` | The game runs at 60 fps instead of its own 30 (done while the game runs: no file is changed); `0` = the game's own 30 fps. The engine keeps its original 60 simulation steps a second (one step per frame at the original step length), so physics, timers, animations and scripted events behave as at 30 fps (the community 60 fps patch runs 120 steps a second, which made step-counted things like gates run twice as fast). Needs GPU headroom: lower the in-game quality if it stays under 60. It checks the game's bytes first and does nothing on another build |
 
 ### `[General]`
@@ -151,20 +152,8 @@ The ini that ships has six settings:
 | `UpscaleFactor` | `1.5` | How many times as wide and high the headset picture is, 1 to 4 (3840x2160 at `1.5` gives 5760x3240) |
 | `UpscaleSharpness` | `0.75` | The sharpening after the upscale: 0 = none, 1 = the strongest |
 | `FpsCounter` | `0` | `1` = a small gauge in the headset shows how many frames a second the game presents (in menus and races, not on the virtual screen), with a graph of the last 18 seconds under it. It stays in front of your face, a little to the lower left, and is green at the rate the game aims for (60, or 30 without `Use60Fps`), yellow below it and red far below. The line of the graph has the same colours and is scaled from the lowest to the highest rate of those seconds. **F8** switches it in game |
-| `RecenterKey`, `CullToggleKey`, `DumpKey`, `FpsKey` | `0x78`, `0x60`, `0x65`, `0x77` | Virtual-key codes (hex): F9, Num0, Num5, F8 |
+| `RecenterKey`, `DumpKey`, `FpsKey` | `0x78`, `0x65`, `0x77` | Virtual-key codes (hex): F9, Num5, F8 |
 | `Headless` | `0` | `1` = test mode without a headset (shared texture and frame dump only; used by the test scripts); `Ipd` (0.064) is then the eye separation; `FakeHeadYaw` / `FakeHeadPitch` / `FakeHeadSweep` turn a fake head by degrees / degrees per second |
-
-#### Culling
-
-| Key | Default | What it does |
-|---|---|---|
-| `CullWiden` | `2` | In races the game's culling frustum is widened to where your headset looks, so turning your head does not show missing objects. `2` = races only, `1` = everywhere (shows more of the menu stage and its debris), `0` = off. Forced off when `Stereo=0` |
-| `CullTurn` | `1` | In races the game's own camera state is turned to where your head looks, as if you had moved it with the right stick, so the track, cars and the world behind you are drawn |
-| `CullTurnNode` | `2` | `2` turns the state the game's systems read, `1` turns the camera object made from it |
-| `CullTurnExtra` | `1` | Fallback for the first frame: also turns the copies the draws read (found by a short scan, a hitch at the start; skipped when `CullTurnNode` works) |
-| `CullWidenExtra` | `1` | The widening also reaches the camera objects the draws use |
-| `CullPredict` | `1.0` | The camera turn looks this many frames ahead along your head's last turn |
-| `CullHeadAware`, `CullMarginDeg`, `CullMargin` | `1`, `12`, `0.3` | With `CullTurn=0`: the widened frustum follows your head; degrees added on every side; the older margin as a tangent |
 
 ### `[Render]`
 
@@ -246,6 +235,8 @@ Source code: [github.com/TwoAyEm/SplitSecondVR](https://github.com/TwoAyEm/Split
 
 - **The power-play meter in the bumper / bonnet view** was below what you can see in the headset. It is now shown on the HUD panel, as far away as the rest of the HUD and in step with it. The chase view keeps the meter on the car.
 - **New: `[VR] BumperMeterHeight`** (`-17`, degrees) and **`BumperMeterScale`** (`1.0`) move and size it; both are in the shipped ini.
+- **The road under you is no longer cut away** when you look down, which showed most in the bumper view. The game's race camera starts the picture 1 m away; the mod now uses 0.2 m.
+- **Removed:** the culling settings (`CullWiden`, `CullTurn` and the other `Cull...` keys) and the **Num0** key. The culling now always works as their defaults did.
 
 ### Version 1.2
 
